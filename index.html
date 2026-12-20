@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Черга скарг</title>
+<meta name="robots" content="noindex,nofollow">
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--ink:#1d1d1f;--mut:#6b6b70;--line:#e2e0da;--acc:#2c5fd9;
+--rev:#c0392b;--new:#1e8449;--done:#9a9a9a}
+@media (prefers-color-scheme:dark){:root{--bg:#17171a;--card:#222226;--ink:#ececef;--mut:#9a9aa2;
+--line:#34343a;--acc:#6e9bff;--rev:#ff6b5b;--new:#4cd17f;--done:#666}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+background:var(--bg);color:var(--ink)}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);
+padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+h1{font-size:17px;margin:0 8px 0 0}.mut{color:var(--mut);font-size:13px}
+input[type=text]{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px;
+background:var(--card);color:var(--ink);min-width:260px;flex:1}
+main{padding:14px;display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;
+display:flex;flex-direction:column}
+.card.done{opacity:.45}
+.imgs{display:grid;grid-template-columns:repeat(2,1fr);gap:2px;background:#000}
+.imgs img{width:100%;height:150px;object-fit:cover;display:block;cursor:zoom-in;background:#222}
+.imgs.one{grid-template-columns:1fr}.imgs.one img{height:220px}
+.noimg{padding:30px;text-align:center;color:var(--mut);background:var(--bg)}
+.body{padding:10px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
+.t{font-weight:600;word-break:break-word}
+.badge{display:inline-block;font-size:11px;font-weight:700;padding:1px 6px;border-radius:4px;
+color:#fff;margin-right:4px;vertical-align:2px}.REVIVED{background:var(--rev)}.NEW{background:var(--new)}
+.links a{display:block;font-size:12px;word-break:break-all;color:var(--acc)}
+.lk{margin-bottom:4px}.st{font-size:12px;font-weight:600}
+.st.revived{color:var(--rev)}.st.repl{color:#7a4fc4;font-weight:400}
+.links .st.repl a{display:inline}.st.sent{color:var(--mut);font-weight:400}.st.draft{color:#b7791f}.st.none{color:var(--ink)}
+.Brevived{background:var(--rev)}.Bdraft{background:#b7791f}
+.card.s-revived{border-color:var(--rev);border-width:2px}
+.mx{width:100%;font-size:13px;color:var(--mut)}.mx.up{color:var(--new);font-weight:600}
+.warn{margin:10px 14px 0;padding:8px 12px;border-radius:8px;background:#fff3cd;color:#664d03;font-size:14px}
+@media (prefers-color-scheme:dark){.warn{background:#3b3216;color:#f1d58a}}
+#extra{padding:0 14px 30px}#extra h2{font-size:16px;margin:18px 0 8px}
+#extra .box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+#extra .box a{display:block;font-size:12px;word-break:break-all}
+#extra .rp{font-size:13px;margin:4px 0}
+a{color:var(--acc)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:auto;padding-top:6px}
+button,.btn{font:inherit;font-size:14px;padding:6px 12px;border-radius:6px;border:1px solid var(--line);
+background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none}
+.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+label{display:flex;gap:5px;align-items:center;cursor:pointer;font-size:14px}
+#zoom{position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;align-items:center;
+justify-content:center;z-index:9;cursor:zoom-out}#zoom img{max-width:96vw;max-height:94vh}
+#hov{position:fixed;z-index:8;pointer-events:none;display:none;border-radius:8px;
+box-shadow:0 8px 30px rgba(0,0,0,.45);background:#111;max-width:min(640px,60vw);max-height:70vh}
+</style></head><body>
+<header>
+  <h1>Черга скарг</h1>
+  <span class="mut" id="sum"></span>
+  <label><input type="checkbox" id="hide"> сховати оброблені</label>
+  <a class="btn" href="base.html" target="bossy_db">База</a>
+  <button class="btn" id="refresh">Оновити</button>
+  <div id="maxnum" class="mx"></div>
+</header>
+<div id="warn" class="warn" style="display:none"></div>
+<main id="list"></main>
+<section id="extra"></section>
+<div id="zoom"><img alt=""></div>
+<img id="hov" alt="">
+<script src="gh.js"></script>
+<script>
+let DATA = {cards: [], counts: {tezfiles: 0, keep2share: 0}, generated: '', maxnum: null, tez: [], k2s: [], replacements: []};
+let JR = [];          // журнал скарг зі сховища
+let LOADED = false;
+const LS = k => { try { return localStorage.getItem(k); } catch(e){ return null; } };
+const SS = (k,v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k,v); } catch(e){} };
+const doneKey = c => 'queue_done:' + c.post + '|' + c.links.join(',');
+const hide = document.getElementById('hide');
+hide.checked = LS('queue_hide') === '1';
+hide.addEventListener('change', () => { SS('queue_hide', hide.checked ? '1' : '0'); draw(); });
+
+function dbLink(c){
+  const p = new URLSearchParams();
+  p.set('title', c.title); p.set('forum', c.post); p.set('wayshare', c.links.join('\n'));
+  return 'base.html#' + p.toString();
+}
+function el(tag, attrs, ...kids){
+  const e = document.createElement(tag);
+  for (const [k,v] of Object.entries(attrs || {})){
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== null) e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined) e.append(k);
+  return e;
+}
+
+/* ---- журнал скарг: вбудований скриптом + живий із бази (спільна пам'ять браузера) ---- */
+let JLIVE = false;
+function journal(){
+  const j = {};
+  const add = (l, ts) => { if (l && ts) j[l] = Math.max(j[l] || 0, ts); };
+  for (const c of JR) for (const p of (c.pairs || [])) add(p.infr, c.ts);
+  JLIVE = true;
+  try {
+    const db = JSON.parse(LS('bossy_db_v1') || 'null');
+    if (db && Array.isArray(db.complaints)) for (const c of db.complaints) for (const p of (c.pairs || [])) add(p.infr, c.ts);
+  } catch(e){}
+  return j;
+}
+function draftSet(){
+  try { const d = JSON.parse(LS('bossy_draft_v1') || 'null');
+    return new Set(((d && d.pairs) || []).map(p => p.infr)); } catch(e){ return new Set(); }
+}
+const fmt = ts => new Date(ts).toLocaleString('uk-UA', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+function ago(ts){
+  const h = (Date.now() - ts) / 36e5;
+  return h < 1 ? 'щойно' : h < 48 ? `${Math.round(h)} год тому` : `${Math.round(h / 24)} дн тому`;
+}
+/* стан посилання: revived — скарга спрацювала, але файл ожив; sent — скарга подана, чекаємо;
+   draft — у поточній (ще не збереженій у журнал) скарзі; none — скарг не було */
+function linkState(c, l, J, D){
+  const last = J[l] || 0, ld = (c.ld || {})[l] || 0;
+  if (last && ld > last) return {s: 'revived', last};
+  if (last) return {s: 'sent', last};
+  if (D.has(l)) return {s: 'draft'};
+  return {s: 'none'};
+}
+const RANK = {revived: 0, none: 1, draft: 2, sent: 3};
+const CARD_LABEL = {revived: 'ОЖИЛО ПІСЛЯ СКАРГИ', draft: 'У ЧЕРНЕТЦІ СКАРГИ'};
+
+function draw(){
+  const J = journal(), D = draftSet();
+  const list = document.getElementById('list'); list.innerHTML = '';
+  const rows = DATA.cards.map(c => {
+    const ls = c.links.map(l => ({l, ...linkState(c, l, J, D)}));
+    const st = ls.reduce((a, x) => RANK[x.s] < RANK[a] ? x.s : a, 'sent');
+    const manual = JR.some(j => j.manual && (j.pairs || []).length && j.pairs.every(p => c.links.includes(p.infr)) && c.links.every(l => j.pairs.some(p => p.infr === l)));
+    return {c, ls, st, done: st === 'sent' || manual, manual};
+  });
+  rows.sort((a, b) => (a.done - b.done) || (RANK[a.st] - RANK[b.st]) ||
+    ((b.c.flags.length > 0) - (a.c.flags.length > 0)) || a.c.title.localeCompare(b.c.title));
+  const cnt = {revived: 0, none: 0, draft: 0, sent: 0, done: 0};
+  let shown = 0;
+  for (const r of rows){
+    cnt[r.st]++; if (r.done) cnt.done++;
+    if (r.done && hide.checked) continue;
+    shown++;
+    const c = r.c;
+    const imgs = c.images.length
+      ? el('div', {class: 'imgs' + (c.images.length === 1 ? ' one' : '')},
+          c.images.slice(0, 4).map(im => typeof im === 'string' ? {t: im, f: im} : im).map(({t, f: u}) => el('img', {src: t, loading: 'lazy', referrerpolicy: 'no-referrer',
+            onclick: () => { hideHov(); const z = document.getElementById('zoom'), zi = z.querySelector('img');
+              zi.onerror = () => { if (zi.src !== t) zi.src = t; }; zi.src = u; z.style.display = 'flex'; },
+            onmouseenter: e => showHov(u, e, t), onmousemove: e => placeHov(e), onmouseleave: () => hideHov(),
+            onerror: e => { e.target.style.display = 'none'; }})))
+      : el('div', {class: 'noimg'}, 'у дописі немає картинок');
+    const cb = el('input', {type: 'checkbox'}); cb.checked = r.manual;
+    cb.addEventListener('change', () => setManual(c, cb.checked, cb));
+    const linkLine = x => el('div', {class: 'lk'},
+      el('a', {href: x.l, target: '_blank', rel: 'noopener noreferrer'}, x.l),
+      x.s === 'revived' ? el('div', {class: 'st revived'}, `скарга ${fmt(x.last)} спрацювала, але файл ожив — потрібна нова скарга`) :
+      x.s === 'sent' ? el('div', {class: 'st sent'}, `скарга подана ${fmt(x.last)} (${ago(x.last)}), файл ще живий`) :
+      x.s === 'draft' ? el('div', {class: 'st draft'}, 'у поточній скарзі в базі, ще не збережено в журнал') :
+      el('div', {class: 'st none'}, 'скарг ще не було'),
+      ((c.repl || {})[x.l] || []).map(r => el('div', {class: 'st repl'}, 'замінило ',
+        el('a', {href: r.old, target: '_blank', rel: 'noopener noreferrer'}, r.host + ' ' + r.old.split('/').pop().replace(/\.html$/, '')),
+        r.deleted ? ` (видалено ${fmt(r.deleted)})` : '',
+        J[r.old] ? `, на нього була скарга ${fmt(J[r.old])}` : '',
+        ` · за ${r.how === 'допис' ? 'дописом' : 'номером файлу'}`)));
+    list.append(el('div', {class: 'card' + (r.done ? ' done' : '') + ' s-' + r.st}, imgs,
+      el('div', {class: 'body'},
+        el('div', {class: 't'},
+          CARD_LABEL[r.st] ? el('span', {class: 'badge B' + r.st}, CARD_LABEL[r.st]) : null,
+          c.flags.map(f => el('span', {class: 'badge ' + f}, f === 'REVIVED' ? 'ОЖИЛО' : 'НОВЕ')), c.title),
+        el('div', {class: 'mut'}, c.site + ' · ', el('a', {href: c.post, target: '_blank', rel: 'noopener noreferrer'}, 'відкрити допис')),
+        el('div', {class: 'links'}, r.ls.map(linkLine)),
+        c.also.length ? el('div', {class: 'mut'}, 'також тут: ', c.also.flatMap((u, i) => [i ? ', ' : '',
+          el('a', {href: u, target: '_blank', rel: 'noopener noreferrer'}, new URL(u).hostname)])) : null,
+        el('div', {class: 'row'},
+          el('a', {class: 'btn primary', href: dbLink(c), target: 'bossy_db'}, r.st === 'sent' ? 'Відкрити в базі' : 'Знайти оригінал у базі'),
+          el('label', {class: 'mut', title: 'Якщо скарга подана не через базу'}, cb, 'оброблено вручну')))));
+  }
+  const m = DATA.maxnum;
+  document.getElementById('sum').textContent =
+    `${DATA.cards.length} дописів · без скарги ${cnt.none} · ожили після скарги ${cnt.revived} · ` +
+    `у чернетці ${cnt.draft} · скарга подана ${cnt.sent}` +
+    ` · tezfiles: ${DATA.counts.tezfiles}, keep2share: ${DATA.counts.keep2share} · дані: ${DATA.generated || '—'}`;
+  drawExtra();
+  const mx = document.getElementById('maxnum');
+  mx.textContent = m ? `Найбільший номер файлу: ${m.name}` +
+    (m.prev != null ? (m.newer.length ? ` — нові понад ${m.prev}: ${m.newer.join(', ')}` : ` — без змін (максимум ${m.prev} з ${m.changed})`) : '') +
+    ` · різних номерів: ${m.count}` : '';
+  mx.className = 'mx' + (m && m.newer && m.newer.length ? ' up' : '');
+  if (!shown) list.append(el('p', {class: 'mut'}, LOADED ? 'Нічого не лишилось — усе оброблено.' : 'Завантаження…'));
+}
+
+/* ---- tezfiles / keep2share і заміщення ---- */
+function drawExtra(){
+  const x = document.getElementById('extra'); x.innerHTML = '';
+  const listBox = (name, arr) => {
+    if (!arr || !arr.length) return;
+    x.append(el('h2', {}, `${name}: живих ${arr.length}`),
+      el('div', {class: 'box'},
+        el('div', {class: 'row', style: 'margin:0 0 8px;padding:0'},
+          el('button', {class: 'btn', onclick: async e => { try { await navigator.clipboard.writeText(arr.join('\n')); e.target.textContent = 'Скопійовано'; } catch(_){ e.target.textContent = 'Не вдалося'; } }}, 'Скопіювати всі')),
+        arr.map(l => el('a', {href: l, target: '_blank', rel: 'noopener noreferrer'}, l))));
+  };
+  listBox('tezfiles', DATA.tez); listBox('keep2share', DATA.k2s);
+  const rp = (DATA.replacements || []).slice(-30).reverse();
+  if (rp.length){
+    x.append(el('h2', {}, 'Останні заміщення (нове посилання замість видаленого)'),
+      el('div', {class: 'box'}, rp.map(r => el('div', {class: 'rp'}, `${r.date} · ${r.old_host} ${r.old.split('/').pop().replace(/\.html$/, '')} → ${r.new_host} `,
+        el('a', {href: r.new, target: '_blank', rel: 'noopener noreferrer', style: 'display:inline'}, r.new), ` · за ${r.how === 'допис' ? 'дописом' : 'номером файлу'}`))));
+  }
+}
+
+/* ---- завантаження зі сховища ---- */
+async function load(manual){
+  const w = document.getElementById('warn');
+  try {
+    const [q, j] = await Promise.all([GH.get('queue.json'), GH.get('journal.json')]);
+    if (q) DATA = Object.assign(DATA, JSON.parse(q.text));
+    JR = j ? (JSON.parse(j.text).complaints || []) : [];
+    LOADED = true;
+    let warn = '';
+    if (!q) warn = 'У сховищі ще немає даних черги (queue.json). Їх запише планшет або скрипт на ноутбуці.';
+    else if (DATA.generated_ts && Date.now() - DATA.generated_ts > 6 * 3600e3)
+      warn = `Дані черги давно не оновлювались (${DATA.generated}). Перевірте, чи працює скрипт на планшеті.`;
+    w.textContent = warn; w.style.display = warn ? 'block' : 'none';
+  } catch(e){
+    w.textContent = 'Не вдалося завантажити зі сховища: ' + e.message; w.style.display = 'block';
+    if (e.status === 401) setTimeout(() => ghSetupScreen(document.body, () => location.reload()), 1500);
+  }
+  draw();
+}
+async function setManual(c, on, cb){
+  cb.disabled = true;
+  try {
+    await GH.update('journal.json', t => {
+      const d = t ? JSON.parse(t) : {complaints: []};
+      const same = j => j.manual && (j.pairs || []).length && j.pairs.every(p => c.links.includes(p.infr));
+      d.complaints = (d.complaints || []).filter(j => !same(j));
+      if (on) d.complaints.push({ts: Date.now(), manual: true, forum: c.post, pairs: c.links.map(infr => ({infr, forum: c.post}))});
+      return JSON.stringify(d);
+    }, on ? 'manual mark' : 'manual unmark');
+  } catch(e){ alert('Не вдалося зберегти позначку: ' + e.message); }
+  await load();
+}
+/* оновлення, коли в базі зберегли скаргу (інша вкладка) або повернулись на цю вкладку */
+window.addEventListener('storage', e => { if (/^bossy_(db|draft)_v1$/.test(e.key || '')) draw(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+setInterval(() => { if (!document.hidden) load(); }, 120000);
+document.getElementById('refresh').addEventListener('click', () => load(true));
+document.getElementById('zoom').addEventListener('click', e => { e.currentTarget.style.display = 'none'; });
+/* збільшення при наведенні: велика картинка біля курсора */
+const hov = document.getElementById('hov');
+const canHover = window.matchMedia('(hover: hover)').matches;
+function placeHov(e){
+  if (hov.style.display !== 'block') return;
+  const w = hov.offsetWidth || 400, h = hov.offsetHeight || 300, pad = 18;
+  let x = e.clientX + pad, y = e.clientY + pad;
+  if (x + w > innerWidth - 8) x = Math.max(8, e.clientX - w - pad);
+  if (y + h > innerHeight - 8) y = Math.max(8, innerHeight - h - 8);
+  hov.style.left = x + 'px'; hov.style.top = y + 'px';
+}
+function showHov(u, e, fallback){
+  if (!canHover) return;
+  hov.onload = () => placeHov(e);
+  hov.onerror = () => { if (fallback && hov.src !== fallback) hov.src = fallback; };
+  hov.src = u; hov.style.display = 'block'; placeHov(e);
+}
+function hideHov(){ hov.style.display = 'none'; }
+if (!GH.ready()) ghSetupScreen(document.body, () => location.reload());
+else { draw(); load(); }
+</script></body></html>

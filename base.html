@@ -1,0 +1,1100 @@
+<!DOCTYPE html>
+<html lang="uk" style="--thumb: 240px;"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>База відео</title>
+<meta name="robots" content="noindex,nofollow">
+<style>
+:root{--bg:#ffffff;--fg:#1b1d21;--muted:#6a6f78;--card:#f3f4f7;--line:#d8dce3;--accent:#2b59d0;--accent-fg:#fff;--sug:#b26a00;--ok:#1b7f47;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#14161a;--fg:#e8eaee;--muted:#9aa0aa;--card:#1e2127;--line:#343942;--accent:#6c93ff;--accent-fg:#0b1020;--sug:#f0b252;--ok:#58c487;--bad:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#app{max-width:1700px;margin:0 auto;padding:0 16px 80px}
+header.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 0 0}
+.tabs{display:flex;gap:4px;overflow-x:auto}
+.tab{flex:0 0 auto;padding:10px 14px;border:0;background:none;color:var(--muted);font:inherit;font-weight:600;border-bottom:3px solid transparent;cursor:pointer;min-height:44px}
+.tab.on{color:var(--fg);border-bottom-color:var(--accent)}
+.status{display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:13px;color:var(--muted);padding:4px 0 6px}
+button,input,select,textarea{font:inherit;color:inherit}
+button.btn{min-height:42px;padding:8px 14px;border:1px solid var(--line);background:var(--card);border-radius:8px;cursor:pointer}
+button.btn.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:600}
+button.btn.danger{color:var(--bad)}
+button.btn.small{min-height:34px;padding:4px 10px;font-size:14px}
+button.btn:disabled{opacity:.45;cursor:default}
+input[type=text],textarea,select{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+textarea{min-height:90px;resize:vertical}
+label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>.grow{flex:1 1 200px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0}
+h2{font-size:17px;margin:18px 0 6px}
+h3{font-size:15px;margin:14px 0 6px}
+.muted{color:var(--muted);font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-height:36px;padding:5px 12px;border-radius:18px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-size:15px}
+.chip.on{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.chip.sug{border:1px dashed var(--sug);color:var(--sug)}
+.catrow{display:grid;grid-template-columns:130px minmax(0,1fr) auto;gap:10px;align-items:center;padding:1px 0;border-bottom:1px solid var(--line)}
+.catrow .cn{font-weight:600;font-size:14px;line-height:1.2}
+.catrow .chips{flex-wrap:nowrap;overflow-x:auto;padding:3px 2px 5px;scrollbar-width:thin}
+.catrow .chip{flex:0 0 auto;white-space:nowrap;min-height:32px;padding:3px 11px;font-size:14px}
+.catrow input[type=text]{width:120px;min-height:32px;padding:3px 10px;border-radius:18px}
+@media (max-width:640px){.catrow{grid-template-columns:minmax(0,1fr) auto!important}.catrow .cn{grid-column:1/-1;margin-bottom:-4px}}
+.clip img{cursor:zoom-in}
+.card.green{border-color:#3fb950;background:rgba(63,185,80,.14)}
+.card.yellow{border-color:#d4a72c;background:rgba(212,167,44,.14)}
+.lvl{font-size:13px;font-weight:600;margin:2px 0}.lvl.green{color:#3fb950}.lvl.yellow{color:#d4a72c}
+#zoom{position:fixed;z-index:30;display:none;pointer-events:none;border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.5);background:var(--card);border:2px solid var(--line)}
+#zoom img{display:block;max-width:100%;border-radius:8px}
+#lightbox{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;cursor:zoom-out}
+#lightbox img{max-width:96vw;max-height:94vh;border-radius:8px}
+.clip{display:flex;gap:12px;align-items:flex-start}
+.clip img{width:var(--thumb,240px);max-width:42%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:var(--line);flex:0 0 auto}
+.clip .meta{flex:1 1 auto;min-width:0}
+.clip .t{font-weight:600;word-break:break-word}
+.clip a{color:var(--accent)}
+.score{font-size:12px;color:var(--muted)}
+.tagline{font-size:13px;color:var(--muted);margin-top:2px}
+details{margin:6px 0}
+summary{cursor:pointer;padding:6px 0;font-weight:600}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:20;max-width:90vw}
+.pair{display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line);word-break:break-all;font-size:14px}
+.bar{height:5px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--accent)}
+.val{display:flex;gap:6px;align-items:center;margin:4px 0}
+.val input{flex:1 1 0}.val input[type=checkbox]{flex:0 0 auto;width:auto}
+.hide{display:none}
+@media (max-width:560px){.clip{flex-direction:column}.clip img{width:100%;max-width:100%}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="gh.js"></script>
+<script>
+(function(){
+'use strict';
+
+/* ================= утиліти ================= */
+const $ = (s, el) => (el || document).querySelector(s);
+function h(tag, props, ...kids){
+  const e = document.createElement(tag);
+  for (const k in (props || {})){
+    const v = props[k];
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'value') e.value = v;
+    else if (k === 'checked') e.checked = !!v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()){
+    if (c === null || c === undefined || c === false) continue;
+    e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  }
+  return e;
+}
+function toast(msg){
+  const t = h('div', {class:'toast'}, msg); document.body.append(t);
+  setTimeout(() => t.remove(), 2600);
+}
+function download(name, text, type){
+  const a = h('a', {href: URL.createObjectURL(new Blob([text], {type: type || 'text/plain'})), download: name});
+  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+async function copyText(text){
+  try { await navigator.clipboard.writeText(text); return true; } catch(e){}
+  try {
+    const ta = h('textarea', {style:'position:fixed;left:-9999px'}); ta.value = text; document.body.append(ta);
+    ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok;
+  } catch(e){ return false; }
+}
+function readFile(file){ return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsText(file); }); }
+function move(arr, i, d){ const j = i + d; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; }
+function plain(html){ const t = document.createElement('textarea'); t.innerHTML = String(html || '').replace(/<[^>]+>/g, ' '); return t.value.replace(/\s+/g, ' ').trim(); }
+
+/* ================= розбір тексту ================= */
+const STRUCT = new Set(['part', 'mix', 'general']);
+const isStruct = t => /^(part|mix|general)\d*$/.test(t) || /^\d+$/.test(t);
+function stem(w){
+  w = w.toLowerCase();
+  if (w.length > 5 && w.endsWith('ing')){ w = w.slice(0, -3); if (/(.)\1$/.test(w)) w = w.slice(0, -1); }
+  else if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) w = w.slice(0, -1);
+  if (w.length > 4 && w.endsWith('e')) w = w.slice(0, -1);
+  return w;
+}
+function tokenize(text){
+  const s = String(text || '').replace(/[’‘`]/g, "'").replace(/part\s*(\d+)/gi, 'part$1')
+    .replace(/([a-z])([A-Z])/g, '$1 $2').replace(/'s\b/gi, '');
+  const raw = s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  const out = [];
+  for (const t of raw){
+    out.push(stem(t));
+    const m = t.match(/^([a-z]{3,})(\d+)$/);
+    if (m) out.push(stem(m[1]));
+  }
+  return out;
+}
+/* слова без розбивки camelCase (GoPro → gopro), щоб збігатися з псевдонімами */
+function wholeWords(text){
+  const raw = String(text || '').replace(/[’‘`]/g, "'").replace(/'s\b/gi, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  return raw.map(stem);
+}
+function aliasHit(alias, set){
+  const ts = tokenize(alias);
+  return ts.length > 0 && ts.every(t => set.has(t));
+}
+
+/* ================= дані ================= */
+let db = null, catVer = 1, dirtyTimer = null;
+const ui = {infrOff: new Set(), tab: 'match', idx: 0, filter: 'all', q: '', forumTitle: '', forumUrl: '', infrUrl: '', chips: {}, strict: false, pairs: [], text: '', textEdited: false, journalOpen: null};
+
+function nid(){ db.nextId = (db.nextId || 1) + 1; return 'i' + db.nextId; }
+function mkVal(label, aliases){ return {id: nid(), label, aliases: aliases || [label.toLowerCase()]}; }
+function defaultDb(){
+  db = {version: 1, nextId: 1, modAt: 0, savedHtmlAt: 0, clips: [], complaints: [], categories: [], settings: {}};
+  const V = (label, ...al) => mkVal(label, al.length ? al : undefined);
+  const C = (name, vals, auto) => db.categories.push({id: nid(), name, auto: auto || null, values: vals});
+  C('Ім’я моделі', [], 'performers');
+  C('Цілісність', [V('одиничний', 'single'), V('part1', 'part1'), V('part2', 'part2'), V('part3', 'part3'), V('part4', 'part4')]);
+  C('Місце', [V('вітальня', 'living room', 'livingroom', 'lounge'), V('спортзал', 'gym'), V('спальня', 'bedroom'), V('кухня', 'kitchen'), V('коридор', 'hallway', 'corridor')]);
+  C('Дія', [V('сидить', 'sit', 'seated'), V('стоїть', 'stand'), V('бійка', 'fight', 'wrestle')]);
+  C('Компонування', [V('загальний', 'general'), V('мікс', 'mix')]);
+  C('Камери', [V('gopro', 'gopro'), V('dji', 'dji'), V('oneplus', 'oneplus'), V('samsung', 'samsung')]);
+  C('Одяг', [V('спортивне', 'sport', 'sportswear', 'tracksuit'), V('спідниця', 'skirt'), V('сукня', 'dress')]);
+  C('Колір', [V('білий', 'white'), V('чорний', 'black'), V('зелений', 'green'), V('червоний', 'red'), V('синій', 'blue'), V('помаранчевий', 'orange'), V('змішаний', 'mixed', 'multicolor', 'colorful')]);
+  C('Атрибут', [V('сіре крісло', 'grey chair', 'gray chair', 'grey armchair', 'gray armchair'), V('біле крісло', 'white chair', 'white armchair'),
+    V('стілець', 'chair'), V('диван', 'sofa', 'couch'), V('ліжко', 'bed'), V('велике крісло', 'big chair', 'big armchair', 'throne', 'large chair'),
+    V('стіна', 'wall'), V('бруси', 'bars', 'parallel bars')]);
+  C('Ключові слова', ['revenge', 'footstool|foot stool', 'smell|smelling|sniff', 'lick', 'smother', 'fighting|fight', 'worship', 'reward', 'ex', 'sneakers|trainers', 'gym', 'trampling', 'pov']
+    .map(x => { const a = x.split('|'); return mkVal(a[0], a); }));
+  db.settings = {
+    recipient: 'wayshare.cc',
+    studio: '',
+    email: '',
+    printedName: '',
+    contactUrl: 'https://wayshare.cc/contact.html',
+    noise: 'mp4, hd, fhd, 4k, 1080p, 720p, video, clip, the, a, an, of, and, to, in, on, with, for, by, at, her, his, my, is',
+    template:
+`DMCA NOTICE OF COPYRIGHT INFRINGEMENT
+Date: {date}
+
+RECIPIENT
+{recipient}
+
+CLAIMANT / AUTHORIZED REPRESENTATIVE
+{studio}
+Email: {email}
+
+INFRINGING MATERIAL URLS
+{infringing}
+
+ORIGINAL WORK URLS
+{originals}
+
+DECLARATIONS
+[X] I have a good faith belief that use of the copyrighted material described in this notification is not authorized by the copyright owner, its agent, or the law.
+[X] I declare under penalty of perjury that the information in this notification is accurate and that I am authorized to act on behalf of the owner of an exclusive right that is allegedly infringed.
+
+REQUEST FOR REMOVAL AND PREVENTION OF RE-UPLOADS
+Please remove the infringing material identified in this notice. I also request removal of any other videos produced by my studio that are available on your service without my authorization. Please take reasonable steps, consistent with your policies and technical capabilities, to prevent future uploads or re-posting on your service of videos produced by my studio or any videos obtained or distributed without authorization. Please let me know what measures are available to prevent further uploads or re-posting.
+
+SIGNATURE
+Printed name: {name}
+Date: {date}
+`};
+}
+/* ================= сховище: закритий репозиторій GitHub =================
+   catalog.json — каталог кліпів (поля з clips4sale), змінюється лише при імпорті каталогу
+   tags.json    — теги й інші ваші поля кліпів, категорії, налаштування
+   journal.json — журнал скарг
+   Локальна копія (localStorage) — для швидкого старту і роботи без мережі. */
+const CAT_FIELDS = ['id', 'title', 'url', 'date', 'category', 'c4s_keywords', 'performers', 'description', 'thumb', 'preview', 'duration', 'removed'];
+const LOCAL_KEY = 'bossy_db_v1', SYNCBASE_KEY = 'bossy_syncbase_v1', UNSYNCED_KEY = 'bossy_unsynced_v1';
+const SYNC = {baseTags: null, baseJ: null, catDirty: false, busy: false, again: false, timer: null, state: 'idle', err: '', lastOk: 0, emptyRepo: false};
+const sj = x => JSON.stringify(x);
+function splitDb(d){
+  const clips = [], clipData = {};
+  for (const c of d.clips){
+    const a = {}, u = {};
+    for (const k in c) (CAT_FIELDS.includes(k) ? a : u)[k] = c[k];
+    clips.push(a);
+    if (Object.keys(u).length) clipData[c.id] = u;
+  }
+  return {catalog: {clips}, tags: {version: d.version || 1, nextId: d.nextId || 1, categories: d.categories, settings: d.settings, clipData},
+          complaints: d.complaints || []};
+}
+function joinDb(catalog, tags, complaints){
+  const cd = (tags && tags.clipData) || {};
+  return {version: (tags && tags.version) || 1, nextId: (tags && tags.nextId) || 1, modAt: Date.now(), savedHtmlAt: Date.now(),
+    clips: ((catalog && catalog.clips) || []).map(c => Object.assign({tags: {}}, c, cd[c.id] || {})),
+    complaints: complaints || [], categories: (tags && tags.categories) || [], settings: (tags && tags.settings) || {}};
+}
+function fixDb(){
+  for (const cat of db.categories) for (const v of cat.values)
+    if (v.noSug === undefined && /^бруси$/i.test(v.label)) v.noSug = true;
+}
+function saveLocal(){ try { localStorage.setItem(LOCAL_KEY, JSON.stringify(db)); } catch(e){} }
+function saveSyncBase(){ try { localStorage.setItem(SYNCBASE_KEY, JSON.stringify({tags: SYNC.baseTags, j: SYNC.baseJ})); } catch(e){} }
+function loadLocal(){
+  try {
+    const d = JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null');
+    const b = JSON.parse(localStorage.getItem(SYNCBASE_KEY) || 'null');
+    if (b){ SYNC.baseTags = b.tags; SYNC.baseJ = b.j; }
+    if (d && d.categories){ db = d; return true; }
+  } catch(e){}
+  return false;
+}
+/* три-стороннє об'єднання тегів: наші зміни (відносно останньої синхронізації) поверх віддаленої версії */
+function mergeTags(base, local, remote){
+  if (!remote) return local;
+  base = base || remote;
+  const out = Object.assign({}, remote, {clipData: Object.assign({}, remote.clipData || {})});
+  for (const k of ['version', 'categories', 'settings']) if (sj(local[k]) !== sj(base[k])) out[k] = local[k];
+  out.nextId = Math.max(local.nextId || 1, remote.nextId || 1);
+  const lc = local.clipData || {}, bc = base.clipData || {};
+  for (const id of new Set([...Object.keys(lc), ...Object.keys(bc)])){
+    if (sj(lc[id]) !== sj(bc[id])){ if (lc[id] === undefined) delete out.clipData[id]; else out.clipData[id] = lc[id]; }
+  }
+  return out;
+}
+/* застосувати віддалені зміни (теги/журнал з інших пристроїв) до бази в пам'яті */
+function applyMerged(tags, complaints){
+  const cur = splitDb(db);
+  const changed = sj(cur.tags) !== sj(tags) || sj(cur.complaints) !== sj(complaints);
+  if (!changed) return false;
+  db = joinDb(cur.catalog, tags, complaints); fixDb();
+  catVer++; cache.clear(); saveLocal();
+  return true;
+}
+function setSync(state, err){
+  SYNC.state = state; SYNC.err = err || '';
+  if (state === 'ok') SYNC.lastOk = Date.now();
+  const st = $('#status'); if (st) st.replaceWith(statusEl());
+}
+function scheduleSync(delay){
+  try { localStorage.setItem(UNSYNCED_KEY, '1'); } catch(e){}
+  clearTimeout(SYNC.timer);
+  SYNC.timer = setTimeout(syncNow, delay === undefined ? 2500 : delay);
+  if (SYNC.state !== 'saving') setSync('pending');
+}
+const typing = () => /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
+async function syncNow(){
+  if (!GH.ready()) return;
+  if (SYNC.busy){ SYNC.again = true; return; }
+  SYNC.busy = true; setSync('saving');
+  try {
+    const parts = splitDb(db);
+    if (SYNC.catDirty){
+      const text = sj(parts.catalog);
+      await GH.update('catalog.json', () => text, 'catalog');
+      SYNC.catDirty = false;
+    }
+    let tags = parts.tags, complaints = parts.complaints;
+    if (sj(tags) !== sj(SYNC.baseTags)){
+      const res = await GH.update('tags.json', t => sj(mergeTags(SYNC.baseTags, parts.tags, t ? JSON.parse(t) : null)), 'tags');
+      tags = JSON.parse(res.text); SYNC.baseTags = tags;
+    }
+    if (sj(complaints) !== sj(SYNC.baseJ)){
+      const res = await GH.update('journal.json', t => sj({complaints: mergeJournal(SYNC.baseJ, parts.complaints, t ? JSON.parse(t).complaints : null)}), 'journal');
+      complaints = JSON.parse(res.text).complaints; SYNC.baseJ = complaints;
+    }
+    saveSyncBase();
+    try { localStorage.removeItem(UNSYNCED_KEY); } catch(e){}
+    SYNC.emptyRepo = false;
+    if (applyMerged(tags, complaints) && !typing()) render();
+    setSync('ok');
+  } catch(e){
+    setSync('error', e.message);
+    clearTimeout(SYNC.timer); SYNC.timer = setTimeout(syncNow, 30000);
+  }
+  SYNC.busy = false;
+  if (SYNC.again){ SYNC.again = false; scheduleSync(800); }
+}
+/* підтягнути зміни з інших пристроїв */
+async function pullRemote(force){
+  if (!GH.ready() || SYNC.busy || localStorage.getItem(UNSYNCED_KEY)) return;
+  try {
+    const [tg, jr] = await Promise.all([GH.get('tags.json'), GH.get('journal.json')]);
+    if (!tg) return;
+    const tags = JSON.parse(tg.text), complaints = jr ? JSON.parse(jr.text).complaints : [];
+    SYNC.baseTags = tags; SYNC.baseJ = complaints; saveSyncBase();
+    if (applyMerged(tags, complaints) && (force || !typing())){ render(); toast('Оновлено з інших пристроїв'); }
+    setSync('ok');
+  } catch(e){ setSync('error', e.message); }
+}
+async function loadDb(){
+  const hadLocal = loadLocal();
+  if (!GH.ready()){ if (!hadLocal) defaultDb(); fixDb(); return; }
+  try {
+    const [cat, tg, jr] = await Promise.all([GH.get('catalog.json'), GH.get('tags.json'), GH.get('journal.json')]);
+    if (!cat && !tg){
+      SYNC.emptyRepo = true;
+      if (!hadLocal) defaultDb();
+      SYNC.catDirty = true;
+    } else {
+      const tags = tg ? JSON.parse(tg.text) : null, complaints = jr ? JSON.parse(jr.text).complaints : [];
+      if (hadLocal && localStorage.getItem(UNSYNCED_KEY)){
+        /* на цьому пристрої є невідправлені зміни: каталог беремо свіжий, а теги/журнал об'єднає синхронізація */
+        db = joinDb(cat ? JSON.parse(cat.text) : {clips: db.clips}, splitDb(db).tags, db.complaints);
+        scheduleSync(500);
+      } else {
+        db = joinDb(cat ? JSON.parse(cat.text) : null, tags, complaints);
+        SYNC.baseTags = tags; SYNC.baseJ = complaints; saveSyncBase();
+      }
+      saveLocal(); SYNC.lastOk = Date.now(); SYNC.state = 'ok';
+    }
+  } catch(e){
+    if (!hadLocal) defaultDb();
+    SYNC.state = 'error'; SYNC.err = e.message + ' — працюю з копією в цьому браузері';
+    clearTimeout(SYNC.timer); SYNC.timer = setTimeout(syncNow, 30000);
+  }
+  fixDb();
+}
+/* чернетка скарги: переживає перезавантаження і нові вкладки */
+const DRAFT_KEY = 'bossy_draft_v1';
+function saveDraft(){
+  try {
+    if (ui.pairs.length || ui.textEdited) localStorage.setItem(DRAFT_KEY, JSON.stringify({pairs: ui.pairs, text: ui.text, textEdited: ui.textEdited, ts: Date.now()}));
+    else localStorage.removeItem(DRAFT_KEY);
+  } catch(e){}
+}
+function loadDraft(){
+  try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    if (d && Array.isArray(d.pairs)){ ui.pairs = d.pairs; ui.text = d.text || ''; ui.textEdited = !!d.textEdited; return d.pairs.length; } } catch(e){}
+  return 0;
+}
+function commit(){
+  db.modAt = Date.now();
+  clearTimeout(dirtyTimer);
+  dirtyTimer = setTimeout(saveLocal, 250);
+  scheduleSync();
+}
+function dbJson(d){ return JSON.stringify(d).replace(/</g, '\\u003c'); }
+
+
+/* ролі категорій визначаються за псевдонімами, тож перейменування категорій нічого не ламає */
+function roles(){
+  if (roles.ver === catVer && roles.val) return roles.val;
+  const R = {compCat: null, mixVal: null, genVal: null, camCat: null, partCat: null, singleVal: null, actCat: null, standVal: null, sitVal: null, fightVal: null, kwCat: null};
+  const has = (v, w) => (v.aliases || []).some(a => tokenize(a).join(' ') === tokenize(w).join(' '));
+  for (const cat of db.categories){
+    const m = cat.values.find(v => has(v, 'mix')), g = cat.values.find(v => has(v, 'general'));
+    if (m && g && !R.compCat){ R.compCat = cat.id; R.mixVal = m.id; R.genVal = g.id; }
+    if (cat.values.some(v => has(v, 'gopro') || has(v, 'dji')) && !R.camCat) R.camCat = cat.id;
+    if (cat.values.some(v => (v.aliases || []).some(a => /^part\s*\d/i.test(a))) && !R.partCat){
+      R.partCat = cat.id; const sv = cat.values.find(v => has(v, 'single')); R.singleVal = sv ? sv.id : null; }
+    const st = cat.values.find(v => has(v, 'stand')), si = cat.values.find(v => has(v, 'sit'));
+    if (st && si && !R.actCat){ R.actCat = cat.id; R.standVal = st.id; R.sitVal = si.id;
+      const f = cat.values.find(v => has(v, 'fight')); R.fightVal = f ? f.id : null; }
+    if ((/ключов|keyword/i.test(cat.name) || cat.values.some(v => has(v, 'footstool'))) && !R.kwCat) R.kwCat = cat.id;
+  }
+  roles.ver = catVer; roles.val = R; return R;
+}
+const TITLE_SPLIT = /\s+[-–—]\s*|\s*[-–—]\s+/;   /* дефіс із пробілом хоча б з одного боку: «A - B», «A- B», «A -B»; «Under-desk» не чіпаємо */
+const VARIANT_ONLY = /^(mix\d*|general|gopro|dji|samsung|oneplus|part\d+)$/;
+const HONOR = /^(?:mistress|miss|lady|goddess|queen|princess|madame|madam|domina)\s+/i;
+/* усе, що йде в кінці назви в дужках — (720p) тощо — ігнорується при пошуку варіантів кліпу */
+function stripTail(t){ return String(t || '').replace(/(?:\s*\([^)]*\))+\s*$/, '').trim(); }
+/* ім'я моделі = перший сегмент назви (до « - »), а в назві без розділювача — перше слово */
+function modelSeg(title){
+  const t = stripTail(title); if (!t) return null;
+  const parts = t.split(TITLE_SPLIT);
+  let seg;
+  if (parts.length > 1) seg = parts[0];
+  else { const w = t.split(/\s+/); seg = HONOR.test(t) && w.length > 1 ? w[0] + ' ' + w[1] : w[0]; }
+  seg = seg.replace(/[’']s$/i, '').replace(/\s+/g, ' ').trim();
+  if (!seg || seg.length > 32 || seg.split(' ').length > 3 || !/\p{L}/u.test(seg)) return null;
+  if (VARIANT_ONLY.test(seg.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''))) return null;
+  return seg;
+}
+const modelKey = x => String(x).toLowerCase().replace(HONOR, '').replace(/[^\p{L}\p{N}]+/gu, '');
+/* заводить у списку моделей усіх, хто є першим словом назв, і запам'ятовує модель кожного кліпа (c.modelVal) */
+function ensureModels(){
+  const cat = db.categories.find(c => c.auto === 'performers');
+  if (!cat) return 0;
+  const idx = new Map();
+  for (const v of cat.values){
+    const st = String(v.label).toLowerCase().replace(HONOR, '');
+    if (st !== String(v.label).toLowerCase() && !(v.aliases || []).includes(st)){ v.aliases = [...(v.aliases || []), st]; }
+    idx.set(modelKey(v.label), v);
+    for (const a of (v.aliases || [])){ const k = modelKey(a); if (k && !idx.has(k)) idx.set(k, v); }
+  }
+  let created = 0;
+  for (const c of db.clips){
+    if (c.removed) continue;
+    const seg = modelSeg(c.title);
+    if (!seg){ c.modelVal = null; continue; }
+    const k = modelKey(seg);
+    let v = idx.get(k);
+    if (!v){
+      const al = [seg.toLowerCase()], st = seg.toLowerCase().replace(HONOR, '');
+      if (st !== al[0]) al.push(st);
+      v = mkVal(seg, al); cat.values.push(v); idx.set(k, v); created++;
+    }
+    c.modelVal = v.id;
+  }
+  if (created) catVer++;
+  cache.clear();
+  return created;
+}
+function sibKey(title){
+  const parts = stripTail(title).split(TITLE_SPLIT);
+  if (parts.length < 2) return null;
+  const n = x => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const a = n(parts[0]), b = n(parts[1]);
+  if (!a || !b || VARIANT_ONLY.test(b)) return null;
+  return a + '|' + b;
+}
+function sibMap(){
+  const m = new Map();
+  for (const c of db.clips){
+    if (c.removed) continue;
+    const k = sibKey(c.title); if (!k) continue;
+    (m.get(k) || m.set(k, []).get(k)).push(c);
+  }
+  return m;
+}
+/* кліп вважається позначеним, якщо теги вводили ви; автоматично проставлені достовірні поля (c.autoTags) не рахуються */
+const isTagged = c => !c.autoTags && Object.values(c.tags || {}).some(a => a.length);
+function siblingsOf(c, map){
+  const k = sibKey(c.title); if (!k) return [];
+  return (map.get(k) || []).filter(x => x.id !== c.id);
+}
+/* пропозиції для вкладки «Теги»: з назви/опису + від уже позначених варіантів того самого кліпу */
+function suggest(c, map){
+  const base = clipInfo(c), R = roles();
+  const sug = {}, inh = {};
+  for (const cat of db.categories){ sug[cat.id] = new Set(base.sug[cat.id]); inh[cat.id] = new Set(); }
+  const tagged = siblingsOf(c, map).filter(isTagged);
+  if (tagged.length){
+    const samePart = tagged.filter(x => (clipInfo(x).part || null) === (base.part || null));
+    const pool = samePart.length ? samePart : tagged;
+    for (const cat of db.categories){
+      if (cat.id === R.compCat || cat.id === R.camCat || cat.id === R.kwCat) continue;   /* ракурс і ключові слова — лише з тексту кліпа */
+      if (cat.id === R.actCat){   /* підтверджена вами дія іншого варіанту кліпу сильніша за правила за текстом */
+        const votes = new Map();
+        for (const x of pool) for (const id of ((x.tags || {})[cat.id] || [])) votes.set(id, (votes.get(id) || 0) + 1);
+        const ids = [...votes].filter(([id, n]) => n * 2 >= pool.length && cat.values.some(v => v.id === id)).map(([id]) => id);
+        if (ids.length){ sug[cat.id] = new Set(ids); inh[cat.id] = new Set(ids); }
+        continue;
+      }
+      if (cat.id === R.partCat && !samePart.length) continue;
+      const votes = new Map();
+      for (const x of pool) for (const id of ((x.tags || {})[cat.id] || [])) votes.set(id, (votes.get(id) || 0) + 1);
+      for (const [id, n] of votes){
+        if (n * 2 < pool.length || !cat.values.some(v => v.id === id)) continue;
+        if (!sug[cat.id].has(id)) inh[cat.id].add(id);
+        sug[cat.id].add(id);
+      }
+    }
+  }
+  return {sug, inh, why: base.why || {}, sibs: siblingsOf(c, map), taggedSibs: tagged};
+}
+function hasMissing(c, map){
+  const sg = suggest(c, map).sug;
+  return db.categories.some(cat => [...sg[cat.id]].some(id => !((c.tags || {})[cat.id] || []).includes(id)));
+}
+
+/* ================= кеш аналізу кліпів ================= */
+const cache = new Map();
+function noiseSet(){ return new Set(String(db.settings.noise || '').split(',').map(s => stem(s.trim().toLowerCase())).filter(Boolean)); }
+const PLACE_RULES = [['спальня', ['bed']], ['вітальня', ['couch']], ['спортзал', ['gym', 'beatdown', 'fight', 'kicking', 'wall']]];
+function clipInfo(c){
+  const hit = cache.get(c.id);
+  if (hit && hit.ver === catVer) return hit;
+  const tTitle = tokenize(c.title);
+  const titleSet = new Set([...tTitle, ...wholeWords(c.title)]);
+  const all = new Set([...titleSet, ...tokenize((c.c4s_keywords || []).join(' ')), ...tokenize(c.category),
+    ...tokenize((c.performers || []).join(' ')), ...tokenize((c.description || '').slice(0, 600))]);
+  const sug = {}, R = roles();
+  let actWhy = {};
+  /* слова для «Ключових слів»: лише назва, теги C4S і опис (без імені моделі та категорії) */
+  const kwSet = new Set([...titleSet, ...tokenize((c.c4s_keywords || []).join(' ')), ...tokenize(c.description || '')]);
+  for (const cat of db.categories){
+    const src = (cat.auto || cat.id === R.camCat || cat.id === R.partCat || cat.id === R.actCat) ? titleSet : cat.id === R.kwCat ? kwSet : all;
+    const s = new Set();
+    for (const v of cat.values) if (!v.noSug && (v.aliases || []).some(a => aliasHit(a, src))) s.add(v.id);
+    sug[cat.id] = s;
+  }
+  /* ім'я моделі — з першого сегмента назви */
+  for (const cat of db.categories) if (cat.auto === 'performers' && c.modelVal && cat.values.some(v => v.id === c.modelVal)){
+    sug[cat.id] = new Set([c.modelVal]);
+  }
+  /* місце: прості правила за словами в назві, тегах C4S і описі */
+  {
+    const placeSet = new Set([...titleSet, ...tokenize((c.c4s_keywords || []).join(' ')), ...tokenize(c.description || '')]);
+    for (const [label, words] of PLACE_RULES){
+      let val = null;
+      for (const cat of db.categories){ val = cat.values.find(v => String(v.label).toLowerCase() === label); if (val){ if (words.some(w => aliasHit(w, placeSet)) && !val.noSug) sug[cat.id].add(val.id); break; } }
+    }
+  }
+  /* компонування: є «mix» у назві → мікс, інакше → загальний */
+  if (R.compCat){
+    const s = sug[R.compCat]; s.delete(R.mixVal); s.delete(R.genVal);
+    s.add(aliasHit('mix', titleSet) ? R.mixVal : R.genVal);
+  }
+  /* цілісність: без part у назві → одиничний */
+  if (R.partCat && R.singleVal){
+    const s = sug[R.partCat];
+    if (tTitle.some(t => /^part\d+$/.test(t))) s.delete(R.singleVal);
+    else { s.clear(); s.add(R.singleVal); }
+  }
+  /* дія: за ключовими словами відео (назва, теги C4S, опис) */
+  if (R.actCat){
+    const s = sug[R.actCat], txt = [c.title, (c.c4s_keywords || []).join(' '), c.description || ''].join(' ').toLowerCase();
+    const body = '(?:face|head|chest|back|neck|stomach|belly|body|throat|ribs|crotch|balls|shoulders?|torso|butt|ass|legs?|arms?|hands?|mouth|nose|cheeks?|chin|skull|spine|groin)';
+    const why = {}, mt = (re, id) => { const m = txt.match(re); if (m && !why[id]) why[id] = m[0].trim(); return !!m; };
+    const stand = mt(/victory\s*pos(?:e|es|ing)\b/, R.standVal) | mt(new RegExp('\\b(?:foot|feet)\\s+on\\s+(?:(?:his|her|the|a|my|your|their)\\s+)?' + body + '\\b'), R.standVal) | (s.has(R.standVal) ? (why[R.standVal] = why[R.standVal] || 'назва', 1) : 0);
+    const fight = mt(/beat\s*-?downs?\b|\bfighting\b/, R.fightVal) | (R.fightVal && s.has(R.fightVal) ? (why[R.fightVal] = why[R.fightVal] || 'назва', 1) : 0);
+    const sit = mt(/foot\s?stool|crossed\s+legs?|legs?\s+crossed/, R.sitVal) | (s.has(R.sitVal) ? (why[R.sitVal] = why[R.sitVal] || 'назва', 1) : 0);
+    actWhy = why;
+    s.clear();
+    if (stand) s.add(R.standVal); else if (sit) s.add(R.sitVal);   /* стоїть виключає сидить */
+    if (fight && R.fightVal) s.add(R.fightVal);
+  }
+  const info = {ver: catVer, titleSet, all, sug, why: actWhy, part: tTitle.find(t => /^part\d+$/.test(t)) || null,
+    content: new Set(tTitle.filter(t => !isStruct(t)))};
+  cache.set(c.id, info); return info;
+}
+function hasTag(c, catId, valId, withSug){
+  if (((c.tags || {})[catId] || []).includes(valId)) return 'manual';
+  if (withSug && clipInfo(c).sug[catId].has(valId)) return 'auto';
+  return null;
+}
+
+/* ================= пошук кандидатів ================= */
+function parseQuery(text){
+  const noise = noiseSet();
+  const toks = tokenize(text);
+  const set = new Set([...toks, ...wholeWords(text)]);
+  return {
+    set,
+    content: [...new Set(toks.filter(t => !noise.has(t) && !isStruct(t)))],
+    part: toks.find(t => /^part\d+$/.test(t)) || null
+  };
+}
+function autoChips(text){
+  const q = parseQuery(text), out = {};
+  for (const cat of db.categories){
+    const ids = cat.values.filter(v => (v.aliases || []).some(a => aliasHit(a, q.set))).map(v => v.id);
+    if (ids.length) out[cat.id] = new Set(ids);
+  }
+  return out;
+}
+function selectedChipCount(){ return Object.values(ui.chips).reduce((n, s) => n + s.size, 0); }
+function search(){
+  const q = parseQuery(ui.forumTitle);
+  const hasChips = selectedChipCount() > 0;
+  if (!q.content.length && !hasChips) return [];
+  const modelCat = db.categories.find(c => c.auto === 'performers');
+  const selModels = modelCat ? [...(ui.chips[modelCat.id] || [])] : [];
+  const label = (catId, vid) => { const cat = db.categories.find(x => x.id === catId); const v = cat && cat.values.find(x => x.id === vid); return v ? v.label : ''; };
+  const res = [];
+  for (const c of db.clips){
+    if (c.removed) continue;
+    const info = clipInfo(c);
+    let s = 0, matched = 0;
+    for (const t of q.content){
+      if (info.titleSet.has(t)){ s += 3; matched++; }
+      else if (info.all.has(t)) s += 1;
+    }
+    if (q.part){
+      if (info.part === q.part) s += 4; else if (info.part) s -= 4; else s -= 1;
+    }
+    let miss = false, full = hasChips; const lack = [];
+    for (const catId in ui.chips){
+      for (const vid of ui.chips[catId]){
+        const m = hasTag(c, catId, vid, true);
+        if (m === 'manual') s += 4; else { full = false; lack.push(label(catId, vid)); if (m === 'auto') s += 2; else miss = true; }
+      }
+    }
+    /* кліпи вибраної моделі показуються завжди, навіть якщо інших слів у них ще немає в тегах */
+    const modelHit = !!modelCat && selModels.some(vid => hasTag(c, modelCat.id, vid, true));
+    if (ui.strict && miss && !modelHit) continue;
+    if (s <= 0){ if (modelHit) s = 0.5; else continue; }
+    s -= 0.15 * Math.max(0, info.content.size - matched);
+    res.push({c, s, full, lack, modelHit});
+  }
+  res.sort((a, b) => b.s - a.s);
+  /* підсвічування: усі вибрані слова підтверджені тегами → 1 кліп зелений, 2–4 жовті, більше — без підсвітки */
+  const fulls = res.filter(r => r.full);
+  const level = fulls.length === 1 ? 'green' : (fulls.length >= 2 && fulls.length <= 4 ? 'yellow' : null);
+  res.forEach(r => { r.level = r.full ? level : null; r.nFull = fulls.length; });
+  return res;
+}
+
+/* ================= скарга ================= */
+function buildComplaint(){
+  const S = db.settings, d = new Date(), p = n => String(n).padStart(2, '0');
+  const date = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  const inf = [...new Set(ui.pairs.map(x => x.infr))].map((x, i) => `${i + 1}. ${x}`).join('\n');
+  const org = [...new Set(ui.pairs.map(x => x.orig))].map((x, i) => `${i + 1}. ${x}`).join('\n');
+  return String(S.template).split('{date}').join(date).split('{recipient}').join(S.recipient)
+    .split('{studio}').join(S.studio).split('{email}').join(S.email).split('{name}').join(S.printedName)
+    .split('{infringing}').join(inf).split('{originals}').join(org);
+}
+function refreshText(){ if (!ui.textEdited) ui.text = buildComplaint(); }
+
+/* ================= відображення ================= */
+function statusEl(){
+  const S = SYNC.state;
+  const txt = !GH.ready() ? '⚠ сховище не підключено (Налаштування)' :
+    S === 'saving' ? '⟳ зберігаю в сховище…' : S === 'pending' ? '● є незбережені зміни…' :
+    S === 'error' ? '⚠ ' + SYNC.err : SYNC.emptyRepo ? '● сховище порожнє — імпортуйте базу (Налаштування)' : '✓ синхронізовано';
+  const col = S === 'error' || !GH.ready() ? 'color:var(--danger,#c0392b)' : S === 'ok' && !SYNC.emptyRepo ? 'color:var(--ok)' : 'color:var(--sug)';
+  return h('div', {class: 'status', id: 'status'},
+    h('span', null, `Кліпів: ${db.clips.length} · з тегами: ${db.clips.filter(isTagged).length}`),
+    h('span', {style: col}, txt),
+    h('a', {class: 'btn small', href: './', target: 'bossy_queue'}, 'Черга'),
+    h('button', {class: 'btn small', title: 'Підтягнути зміни з інших пристроїв і відправити свої', onclick: async () => { await syncNow(); await pullRemote(true); }}, 'Оновити'));
+}
+function thumb(c){
+  return h('img', {src: c.thumb || c.preview || '', 'data-big': c.preview || c.thumb || '', loading: 'lazy', referrerpolicy: 'no-referrer', alt: '',
+    onerror: e => { e.target.style.visibility = 'hidden'; }});
+}
+function tagSummary(c){
+  const parts = [];
+  for (const cat of db.categories){
+    const ids = (c.tags || {})[cat.id] || [];
+    const labels = ids.map(id => (cat.values.find(v => v.id === id) || {}).label).filter(Boolean);
+    if (labels.length) parts.push(labels.join(', '));
+  }
+  return parts.join(' · ');
+}
+function complaintCount(c){
+  return db.complaints.reduce((n, j) => n + j.pairs.filter(p => p.clipId === c.id).length, 0);
+}
+
+function render(){
+  const y = window.scrollY;
+  document.documentElement.style.setProperty('--thumb', (db.settings.thumbW || 240) + 'px');
+  const app = $('#app'); app.innerHTML = '';
+  const tabs = [['match', 'Пошук і скарга'], ['tags', 'Теги'], ['journal', 'Журнал'], ['settings', 'Налаштування']];
+  app.append(h('header', {class: 'top'},
+    h('div', {class: 'tabs'}, tabs.map(([k, n]) => h('button', {class: 'tab' + (ui.tab === k ? ' on' : ''), onclick: () => { ui.tab = k; render(); window.scrollTo(0, 0); }}, n))),
+    statusEl()));
+  const body = h('main');
+  app.append(body);
+  if (!db.clips.length && ui.tab !== 'settings'){
+    body.append(h('div', {class: 'card'}, h('b', null, 'Каталог порожній. '),
+      'Відкрийте «Налаштування» → «Імпорт каталогу» і виберіть файл catalog.json (його створює c4s_catalog.py).',
+      h('div', {class: 'row', style: 'margin-top:10px'}, h('button', {class: 'btn primary', onclick: () => { ui.tab = 'settings'; render(); }}, 'До налаштувань'))));
+  } else {
+    ({match: renderMatch, tags: renderTags, journal: renderJournal, settings: renderSettings})[ui.tab](body);
+  }
+  window.scrollTo(0, y);
+}
+
+/* ---------- вкладка: пошук і скарга ---------- */
+function renderMatch(body){
+  body.append(h('h2', null, 'Новий допис на форумі'));
+  const results = h('div', {id: 'results'});
+  const inTitle = h('input', {type: 'text', id: 'q-title', value: ui.forumTitle, placeholder: 'Назва допису з форуму, напр. Hanna’s Gym Foot Worship Part 2 – MP4 – MP4'});
+  inTitle.addEventListener('input', () => { ui.forumTitle = inTitle.value; ui.chips = autoChips(ui.forumTitle); updateChips(); drawResults(); });
+  const inForum = h('input', {type: 'text', value: ui.forumUrl, placeholder: 'Посилання на допис форуму (необов’язково, лише для журналу)'});
+  inForum.addEventListener('input', () => { ui.forumUrl = inForum.value; });
+  const inInfr = h('textarea', {rows: 2, style: 'min-height:54px', placeholder: 'Посилання на файл(и) у wayshare, напр. https://wayshare.cc/xxxx/файл.mp4.html — можна кілька, кожне з нового рядка'});
+  inInfr.value = ui.infrUrl;
+  const linksBox = h('div', {id: 'linksbox'});
+  inInfr.addEventListener('input', () => { ui.infrUrl = inInfr.value; drawLinks(); drawResults(); });
+  body.append(h('label', {class: 'f'}, 'Назва допису'), inTitle,
+    h('label', {class: 'f'}, 'Посилання на файли у wayshare (те, на що скаржимось)'), inInfr, linksBox,
+    h('label', {class: 'f'}, 'Посилання на допис форуму'), inForum);
+
+  const chipsBox = h('div', {id: 'chipsbox'});
+  body.append(h('h2', null, 'Ключові слова'), h('div', {class: 'muted'}, 'Відмічаються автоматично за назвою. Додайте або зніміть вручну. Чим більше збігів з тегами кліпу, тим вище він у списку.'), chipsBox,
+    h('label', {class: 'row', style: 'margin-top:8px'}, h('input', {type: 'checkbox', checked: ui.strict, onchange: e => { ui.strict = e.target.checked; drawResults(); }}), 'Строго: лише кліпи з усіма вибраними словами'),
+    h('div', {class: 'row', style: 'margin-top:8px'}, h('button', {class: 'btn small', onclick: () => { ui.chips = {}; updateChips(); drawResults(); }}, 'Скинути слова'),
+      h('button', {class: 'btn small', onclick: () => { ui.forumTitle = ui.forumUrl = ui.infrUrl = ''; ui.infrOff.clear(); ui.chips = {}; render(); }}, 'Очистити все')));
+  body.append(h('h2', null, 'Кандидати'), results);
+  body.append(h('h2', null, 'Скарга'), h('div', {id: 'complaint'}));
+
+  function updateChips(){
+    chipsBox.innerHTML = '';
+    for (const cat of db.categories){
+      if (!cat.values.length) continue;
+      const sel = ui.chips[cat.id] || new Set();
+      const det = h('div', {class: 'catrow', style: 'grid-template-columns:130px minmax(0,1fr)'},
+        h('div', {class: 'cn'}, cat.name + (sel.size ? ` (${sel.size})` : '')),
+        h('div', {class: 'chips'}, cat.values.map(v => h('button', {class: 'chip' + (sel.has(v.id) ? ' on' : ''), onclick: () => {
+          const s = ui.chips[cat.id] || (ui.chips[cat.id] = new Set());
+          s.has(v.id) ? s.delete(v.id) : s.add(v.id); updateChips(); drawResults();
+        }}, v.label))));
+      chipsBox.append(det);
+    }
+  }
+  function drawResults(){
+    results.innerHTML = '';
+    const list = search();
+    if (!list.length){
+      results.append(h('div', {class: 'muted'}, ui.forumTitle || selectedChipCount() ? 'Нічого не знайдено. Зніміть «Строго» або приберіть зайві слова.' : 'Введіть назву допису, і тут з’являться схожі кліпи.'));
+      return;
+    }
+    const top = list[0].s;
+    results.append(h('div', {class: 'muted'}, `Знайдено: ${list.length}${list.length > 30 ? ' (показано 30)' : ''}. Зелений — єдиний повний збіг із вибраними словами; жовтий — від 2 до 4 варіантів.`));
+    for (const {c, s, level, lack, nFull, modelHit} of list.slice(0, 30)){
+      const cnt = complaintCount(c), used = ui.pairs.filter(p => p.clipId === c.id).length;
+      results.append(h('div', {class: 'card clip' + (level ? ' ' + level : '')}, thumb(c),
+        h('div', {class: 'meta'},
+          h('div', {class: 't'}, c.title),
+          h('div', {class: 'tagline'}, [c.date, tagSummary(c) || '(теги не заповнені)'].filter(Boolean).join(' · ')),
+          level ? h('div', {class: 'lvl ' + level}, level === 'green' ? '✔ Єдиний кліп, де підтверджені теги збігаються з усіма вибраними словами' : `Збігаються всі вибрані слова (варіантів: ${nFull})`) : null,
+          h('div', {class: 'score'}, `схожість ${s.toFixed(1)}${cnt ? ' · скарг уже було: ' + cnt : ''}`),
+          !level && lack.length && lack.length <= 5 ? h('div', {class: 'score'}, 'у тегах кліпа немає: ' + lack.join(', ')) : null,
+          h('div', {class: 'bar'}, h('i', {style: `width:${Math.max(4, Math.round(100 * s / top))}%`})),
+          h('div', {class: 'row', style: 'margin-top:8px'},
+            h('button', {class: 'btn small primary', onclick: () => addPair(c)}, used ? `Додати ще (вже ${used})` : 'Вибрати'),
+            h('a', {href: c.url, target: '_blank', rel: 'noopener'}, 'Відкрити на C4S')))));
+    }
+  }
+  const parseLinks = t => { const m = String(t || '').match(/https?:\/\/[^\s,;]+/g); return m ? [...new Set(m)] : String(t || '').split(/\n+/).map(x => x.trim()).filter(Boolean); };
+  const activeLinks = () => parseLinks(ui.infrUrl).filter(l => !ui.infrOff.has(l));
+  function drawLinks(){
+    linksBox.innerHTML = '';
+    const ls = parseLinks(ui.infrUrl);
+    if (ls.length < 2) return;
+    linksBox.append(h('div', {class: 'muted'}, `Посилань: ${ls.length}. «Вибрати» біля кліпа призначить йому всі відмічені; решта лишиться для наступного кліпа.`),
+      ls.map(l => h('label', {class: 'row', style: 'word-break:break-all;font-size:13px'}, h('input', {type: 'checkbox', checked: !ui.infrOff.has(l), onchange: e => { e.target.checked ? ui.infrOff.delete(l) : ui.infrOff.add(l); drawResults(); }}), l)));
+  }
+  function addPair(c){
+    const links = activeLinks();
+    if (!links.length){ toast('Спершу вставте (і відмітьте) посилання на файл у wayshare.'); inInfr.focus(); return; }
+    for (const infr of links) ui.pairs.push({infr, orig: c.url, clipId: c.id, title: c.title, forum: ui.forumUrl.trim()});
+    let t = ui.infrUrl; for (const l of links) t = t.split(l).join('');
+    ui.infrUrl = t.replace(/[ \t]*\n[ \t]*(?:\n[ \t]*)+/g, '\n').replace(/^\s+|\s+$/g, ''); inInfr.value = ui.infrUrl; links.forEach(l => ui.infrOff.delete(l));
+    ui.textEdited = false; refreshText(); saveDraft(); drawLinks();
+    drawResults(); drawComplaint(); toast(links.length > 1 ? `Додано до скарги: ${links.length} посилань` : 'Додано до скарги');
+    $('#complaint').scrollIntoView({behavior: 'smooth', block: 'start'});
+  }
+  function drawComplaint(){
+    const box = $('#complaint'); box.innerHTML = '';
+    if (!ui.pairs.length){ box.append(h('div', {class: 'muted'}, 'Поки порожньо. Виберіть кандидата вище.')); return; }
+    box.append(h('div', {class: 'card'},
+      ui.pairs.map((p, i) => h('div', {class: 'pair'}, h('div', {style: 'flex:1'}, h('b', null, `${i + 1}. ${p.title}`), h('br'), p.infr),
+        h('button', {class: 'btn small danger', onclick: () => { ui.pairs.splice(i, 1); ui.textEdited = false; refreshText(); saveDraft(); drawResults(); drawComplaint(); }}, '✕'))),
+      h('label', {class: 'f'}, 'Текст скарги (можна редагувати)'),
+      (() => { const ta = h('textarea', {style: 'min-height:260px;font-size:13px'}); ta.value = ui.text; ta.addEventListener('input', () => { ui.text = ta.value; ui.textEdited = true; saveDraft(); }); return ta; })(),
+      h('div', {class: 'row', style: 'margin-top:10px'},
+        h('button', {class: 'btn primary', onclick: async () => {
+          const ok = await copyText(ui.text); toast(ok ? 'Скопійовано. Вставте текст у форму.' : 'Не вдалося скопіювати, виділіть текст вручну.');
+          window.open(db.settings.contactUrl, '_blank', 'noopener');
+        }}, 'Скопіювати й відкрити форму'),
+        h('button', {class: 'btn', onclick: async () => { toast(await copyText(ui.text) ? 'Скопійовано' : 'Не вдалося скопіювати'); }}, 'Лише скопіювати'),
+        h('button', {class: 'btn', onclick: () => { ui.textEdited = false; refreshText(); saveDraft(); drawComplaint(); }}, 'Перебудувати текст'),
+        h('button', {class: 'btn', onclick: () => {
+          db.complaints.push({ts: Date.now(), forum: ui.pairs.map(p => p.forum).filter(Boolean).join(' '), pairs: ui.pairs.map(p => ({...p})), text: ui.text});
+          ui.pairs = []; ui.text = ''; ui.textEdited = false; ui.forumTitle = ui.forumUrl = ui.infrUrl = ''; ui.chips = {}; saveDraft(); commit(); render(); toast('Збережено в журнал');
+        }}, 'Зберегти в журнал і очистити'))));
+  }
+  /* початкове заповнення (в т.ч. з адреси: #title=...&wayshare=...&forum=...) */
+  updateChips(); drawLinks(); drawResults(); drawComplaint();
+}
+
+/* ---------- вкладка: теги ---------- */
+function filteredIdx(){
+  const q = tokenize(ui.q);
+  const out = [];
+  const map = (ui.filter === 'diff' || ui.filter === 'sib') ? sibMap() : null;
+  db.clips.forEach((c, i) => {
+    if (c.removed) return;
+    const tagged = isTagged(c);
+    if (ui.filter === 'untagged' && tagged) return;
+    if (ui.filter === 'tagged' && !tagged) return;
+    if (ui.filter === 'sib' && (tagged || !siblingsOf(c, map).some(isTagged))) return;
+    if (ui.filter === 'diff' && (!tagged || !hasMissing(c, map))) return;
+    if (q.length){ const t = clipInfo(c).all; if (!q.every(x => t.has(x))) return; }
+    out.push(i);
+  });
+  return out;
+}
+function renderTags(body){
+  const idxs = filteredIdx();
+  if (!idxs.length){
+    body.append(filterBar(0, 0), h('div', {class: 'card'}, 'Немає кліпів за цим фільтром.')); return;
+  }
+  let pos = idxs.indexOf(ui.idx);
+  if (pos < 0){ pos = Math.min(idxs.findIndex(i => i >= ui.idx) >= 0 ? idxs.findIndex(i => i >= ui.idx) : 0, idxs.length - 1); ui.idx = idxs[pos]; }
+  const c = db.clips[ui.idx];
+  const info = suggest(c, sibMap());
+  body.append(filterBar(pos + 1, idxs.length));
+  const go = i => { ui.idx = idxs[Math.max(0, Math.min(idxs.length - 1, i))]; render(); window.scrollTo(0, 0); };
+  const nextUntagged = () => {
+    for (let k = 1; k <= idxs.length; k++){
+      const j = (pos + k) % idxs.length, cl = db.clips[idxs[j]];
+      if (!Object.values(cl.tags || {}).some(a => a.length)){ go(j); return; }
+    }
+    toast('Усі кліпи з цього списку вже мають теги.');
+  };
+  body.append(h('div', {class: 'row', style: 'margin:10px 0'},
+    h('button', {class: 'btn', onclick: () => go(pos - 1), disabled: pos === 0 ? '' : null}, '◀ Назад'),
+    h('button', {class: 'btn primary', onclick: () => go(pos + 1), disabled: pos === idxs.length - 1 ? '' : null}, 'Далі ▶'),
+    h('button', {class: 'btn', onclick: nextUntagged}, 'Наступний без тегів'),
+    h('span', {class: 'grow'}),
+    h('button', {class: 'btn small', onclick: () => {
+      c.autoTags = false;
+      for (const cat of db.categories){ const s = info.sug[cat.id]; if (s.size){ c.tags = c.tags || {}; const cur = new Set(c.tags[cat.id] || []); s.forEach(x => cur.add(x)); c.tags[cat.id] = [...cur]; } }
+      commit(); render();
+    }}, 'Прийняти пропозиції')));
+  body.append(h('div', {class: 'card clip'}, thumb(c), h('div', {class: 'meta'},
+    h('div', {class: 't'}, c.title),
+    h('div', {class: 'tagline'}, [c.date, c.category, (c.performers || []).join(', ')].filter(Boolean).join(' · ')),
+    h('div', {class: 'tagline'}, (c.c4s_keywords || []).slice(0, 14).join(', ')),
+    c.autoTags ? h('div', {class: 'tagline'}, 'Автоматично проставлено: модель, камера, компонування, цілісність. Решту (місце, дія, одяг…) підтвердіть самі.') : null,
+    info.sibs.length ? h('div', {class: 'tagline'}, `Інші варіанти цього кліпу: ${info.sibs.length} (з тегами: ${info.taggedSibs.length}) — ` + info.sibs.slice(0, 8).map(x => x.title.split(TITLE_SPLIT).slice(2).join(' - ') || x.title).join(', ')) : null,
+    h('div', {class: 'row', style: 'margin-top:6px'}, h('a', {href: c.url, target: '_blank', rel: 'noopener'}, 'Відкрити на C4S')),
+    c.description ? h('details', null, h('summary', null, 'Опис'), h('div', {class: 'muted'}, c.description)) : null)));
+  for (const cat of db.categories){
+    const cur = new Set((c.tags || {})[cat.id] || []);
+    const add = h('input', {type: 'text', placeholder: '+ нове', style: ''});
+    add.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || !add.value.trim()) return;
+      const label = add.value.trim();
+      let v = cat.values.find(x => x.label.toLowerCase() === label.toLowerCase());
+      if (!v){ v = mkVal(label); cat.values.push(v); catVer++; }
+      c.autoTags = false; c.tags = c.tags || {}; c.tags[cat.id] = [...new Set([...(c.tags[cat.id] || []), v.id])];
+      commit(); render();
+    });
+    body.append(h('div', {class: 'catrow'}, h('div', {class: 'cn'}, cat.name),
+      h('div', {class: 'chips'}, cat.values.map(v => {
+        const on = cur.has(v.id), sg = !on && info.sug[cat.id].has(v.id);
+        return h('button', {class: 'chip' + (on ? ' on' : sg ? ' sug' : ''), title: sg ? (info.inh[cat.id].has(v.id) ? 'пропозиція: так позначено інший варіант цього кліпу' : (cat.id === roles().actCat && info.why[v.id] ? 'пропозиція за фразою: «' + info.why[v.id] + '»' : 'пропозиція за назвою й описом')) : null, onclick: () => {
+          c.autoTags = false; c.tags = c.tags || {}; const s = new Set(c.tags[cat.id] || []);
+          on ? s.delete(v.id) : s.add(v.id); c.tags[cat.id] = [...s]; commit(); render();
+        }}, v.label);
+      })), add));
+  }
+  body.append(h('div', {class: 'row', style: 'margin:16px 0'},
+    h('button', {class: 'btn small danger', onclick: () => { c.tags = {}; c.autoTags = false; commit(); render(); }}, 'Очистити теги цього кліпу'),
+    h('span', {class: 'muted'}, 'Пунктирні кнопки — пропозиції. Натисніть, щоб підтвердити. Усе зберігається автоматично.')));
+}
+function filterBar(pos, total){
+  const q = h('input', {type: 'text', value: ui.q, placeholder: 'пошук у каталозі…', style: 'flex:1 1 160px'});
+  q.addEventListener('change', () => { ui.q = q.value; ui.idx = 0; render(); });
+  const f = h('select', {style: 'width:auto', onchange: e => { ui.filter = e.target.value; render(); }},
+    [['all', 'Усі'], ['untagged', 'Без тегів'], ['tagged', 'З тегами'], ['sib', 'Без тегів, але є позначений варіант'], ['diff', 'Пропозиції відрізняються від тегів']].map(([v, n]) => h('option', {value: v, selected: ui.filter === v ? '' : null}, n)));
+  return h('div', {class: 'row', style: 'margin-top:10px'}, f, q, h('span', {class: 'muted'}, total ? `${pos} / ${total}` : '0'));
+}
+
+/* ---------- вкладка: журнал ---------- */
+function renderJournal(body){
+  body.append(h('h2', null, 'Журнал скарг'));
+  if (!db.complaints.length){ body.append(h('div', {class: 'muted'}, 'Поки порожньо. Скарги потрапляють сюди після «Зберегти в журнал і очистити».')); return; }
+  body.append(h('div', {class: 'row'}, h('button', {class: 'btn small', onclick: () => {
+    const rows = [['дата', 'допис форуму', 'файл wayshare', 'оригінал', 'назва']];
+    db.complaints.forEach(j => j.pairs.forEach(p => rows.push([new Date(j.ts).toISOString(), j.forum || p.forum || '', p.infr, p.orig || '', p.title || (j.manual ? '(позначено вручну)' : '')])));
+    download('complaints.csv', '\ufeff' + rows.map(r => r.map(x => '"' + String(x).replace(/"/g, '""') + '"').join(',')).join('\r\n'), 'text/csv');
+  }}, 'Експорт CSV')));
+  [...db.complaints].reverse().forEach((j, k) => {
+    const real = db.complaints.length - 1 - k;
+    body.append(h('div', {class: 'card'},
+      h('b', null, new Date(j.ts).toLocaleString('uk-UA')), ` · пунктів: ${j.pairs.length}`, j.manual ? ' · позначено вручну в черзі' : '',
+      j.pairs.map(p => h('div', {class: 'pair'}, h('div', null, p.title || '', p.title ? h('br') : null, p.infr))),
+      h('div', {class: 'row', style: 'margin-top:8px'},
+        j.text ? h('button', {class: 'btn small', onclick: async () => toast(await copyText(j.text) ? 'Скопійовано' : 'Не вдалося')}, 'Копіювати текст') : null,
+        j.text ? h('button', {class: 'btn small', onclick: () => download('complaint_' + new Date(j.ts).toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.txt', j.text)}, 'Зберегти .txt') : null,
+        h('button', {class: 'btn small danger', onclick: () => { if (confirm('Видалити запис журналу?')){ db.complaints.splice(real, 1); commit(); render(); } }}, 'Видалити'))));
+  });
+}
+
+/* ---------- вкладка: налаштування ---------- */
+function renderSettings(body){
+  const S = db.settings;
+  const field = (key, label, multi) => {
+    const el = multi ? h('textarea', {style: 'min-height:' + (multi === true ? 280 : multi) + 'px;font-size:13px'}) : h('input', {type: 'text'});
+    el.value = S[key] || ''; el.addEventListener('change', () => { S[key] = el.value; if (key === 'noise') catVer++; commit(); });
+    return [h('label', {class: 'f'}, label), el];
+  };
+  const C = GH.cfg();
+  body.append(h('h2', null, 'Сховище (GitHub)'), h('div', {class: 'card'},
+    h('div', null, GH.ready() ? `Підключено: ${C.owner}/${C.repo}` : 'Не підключено'),
+    h('div', {class: 'row', style: 'margin-top:8px'},
+      h('button', {class: 'btn small', onclick: () => ghSetupScreen($('#app'), () => location.reload())}, GH.ready() ? 'Змінити ключ' : 'Підключити'),
+      GH.ready() ? h('button', {class: 'btn small danger', onclick: () => { if (confirm('Видалити ключ доступу з цього браузера? Дані в сховищі лишаться.')){ GH.clearCfg(); location.reload(); } }}, 'Відключити цей браузер') : null),
+    h('div', {class: 'muted', style: 'margin-top:6px'}, 'Ключ зберігається лише в цьому браузері. Теги, налаштування й журнал скарг синхронізуються між усіма пристроями автоматично.')));
+  body.append(h('h2', null, 'Каталог і база'),
+    h('div', {class: 'card'},
+      h('label', {class: 'f'}, 'Імпорт каталогу (catalog.json з c4s_catalog.py). Нові кліпи додаються, теги зберігаються.'),
+      (() => { const i = h('input', {type: 'file', accept: '.json,application/json'}); i.addEventListener('change', async () => { if (i.files[0]) importCatalog(await readFile(i.files[0])); }); return i; })(),
+      h('label', {class: 'f'}, 'Експорт/імпорт усієї бази (теги, категорії, журнал, налаштування). Експорт — резервна копія; імпорт замінює базу в сховищі для всіх пристроїв.'),
+      h('div', {class: 'row'},
+        h('button', {class: 'btn small', onclick: () => download('bossy_db_backup.json', dbJson(db), 'application/json')}, 'Експорт бази (.json)'),
+        (() => { const i = h('input', {type: 'file', accept: '.json,application/json', style: 'max-width:240px'}); i.addEventListener('change', async () => {
+          if (!i.files[0]) return; try {
+            const d = JSON.parse(await readFile(i.files[0]));
+            if (!d.categories || !d.clips) throw new Error('не схоже на базу');
+            if (confirm(`Замінити поточну базу даними з файлу (кліпів: ${d.clips.length})?\nВона буде записана в сховище й стане однаковою на всіх пристроях.`)){ db = d; fixDb(); SYNC.catDirty = true; catVer++; cache.clear(); commit(); render(); toast('Базу імпортовано, відправляю в сховище…'); }
+          } catch(e){ toast('Помилка імпорту: ' + e.message); } }); return i; })())));
+  body.append(h('h2', null, 'Скарга'),
+    h('div', {class: 'card'},
+      field('recipient', 'Кому (отримувач)'), field('studio', 'Заявник (рядок «CLAIMANT»)'), field('email', 'Email'),
+      field('printedName', 'Підпис (друковане ім’я)'), field('contactUrl', 'Адреса форми скарг'),
+      field('template', 'Шаблон скарги. Підстановки: {date} {recipient} {studio} {email} {name} {infringing} {originals}', true),
+      h('div', {class: 'muted', style: 'margin-top:6px'}, 'Текст шаблону — ваш власний. Правові формулювання перевіряйте самі: цей інструмент лише підставляє дані.')));
+  body.append(h('h2', null, 'Достовірні поля'), h('div', {class: 'card'},
+    h('div', {class: 'muted', style: 'margin-bottom:8px'}, 'Ім’я моделі, камера (якщо вказана в назві), компонування й цілісність проставляються автоматично кліпам, яких ви ще не позначали вручну. Такі кліпи лишаються в списку «Без тегів», а пошук уже враховує ці поля. Виконується й після кожного імпорту каталогу.'),
+    h('button', {class: 'btn', onclick: () => { const n = applyReliable(); commit(); render(); toast(`Проставлено кліпам: ${n}`); }}, 'Проставити / оновити зараз')));
+  body.append(h('h2', null, 'Вигляд'), h('div', {class: 'card'}, h('label', {class: 'f'}, 'Розмір мініатюр у списку кандидатів і на вкладці «Теги»'),
+    h('select', {style: 'width:auto', onchange: e => { db.settings.thumbW = +e.target.value; commit(); render(); }},
+      [[150, 'Малі (150 px)'], [240, 'Середні (240 px)'], [340, 'Великі (340 px)'], [460, 'Дуже великі (460 px)']].map(([v, n]) => h('option', {value: v, selected: (db.settings.thumbW || 240) === v ? '' : null}, n))),
+    h('div', {class: 'muted', style: 'margin-top:6px'}, 'При наведенні миші мініатюра ще збільшується; клік або дотик відкриває її на весь екран (Esc — закрити).')));
+  body.append(h('h2', null, 'Пошук'), h('div', {class: 'card'}, field('noise', 'Слова, які ігнорувати в назві допису (через кому)', 70)));
+  body.append(h('h2', null, 'Категорії та ключові слова'),
+    h('div', {class: 'muted'}, 'Назва значення показується на кнопці. «Слова для пошуку» — англійські варіанти через кому, за якими значення знаходиться в назвах і описах (напр. спортзал → gym).'));
+  db.categories.forEach((cat, ci) => {
+    const nameIn = h('input', {type: 'text', value: cat.name}); nameIn.addEventListener('change', () => { cat.name = nameIn.value; commit(); });
+    const box = h('div', {class: 'card'},
+      h('div', {class: 'row'}, h('div', {class: 'grow'}, nameIn),
+        h('button', {class: 'btn small', onclick: () => { move(db.categories, ci, -1); commit(); render(); }}, '↑'),
+        h('button', {class: 'btn small', onclick: () => { move(db.categories, ci, 1); commit(); render(); }}, '↓'),
+        h('button', {class: 'btn small danger', onclick: () => { if (confirm(`Видалити категорію «${cat.name}» разом із тегами?`)){
+          db.clips.forEach(c => { if (c.tags) delete c.tags[cat.id]; }); db.categories.splice(ci, 1); catVer++; commit(); render(); } }}, '✕')),
+      cat.values.map((v, vi) => {
+        const l = h('input', {type: 'text', value: v.label, style: 'max-width:40%'}); l.addEventListener('change', () => { v.label = l.value; commit(); });
+        const a = h('input', {type: 'text', value: (v.aliases || []).join(', '), placeholder: 'слова для пошуку'}); a.addEventListener('change', () => { v.aliases = a.value.split(',').map(x => x.trim()).filter(Boolean); catVer++; commit(); });
+        const ns = h('input', {type: 'checkbox', title: 'не пропонувати автоматично'}); ns.checked = !!v.noSug;
+        ns.addEventListener('change', () => { v.noSug = ns.checked; catVer++; commit(); });
+        return h('div', {class: 'val'}, l, a, h('label', {class: 'muted', style: 'white-space:nowrap;display:flex;gap:4px;align-items:center'}, ns, 'не пропонувати'),
+          h('button', {class: 'btn small', onclick: () => { move(cat.values, vi, -1); commit(); render(); }}, '↑'),
+          h('button', {class: 'btn small', onclick: () => { move(cat.values, vi, 1); commit(); render(); }}, '↓'),
+          h('button', {class: 'btn small danger', onclick: () => { db.clips.forEach(c => { if (c.tags && c.tags[cat.id]) c.tags[cat.id] = c.tags[cat.id].filter(x => x !== v.id); }); cat.values.splice(vi, 1); catVer++; commit(); render(); }}, '✕'));
+      }),
+      (() => { const n = h('input', {type: 'text', placeholder: '+ нове значення (Enter)'}); n.addEventListener('keydown', e => { if (e.key === 'Enter' && n.value.trim()){ cat.values.push(mkVal(n.value.trim())); catVer++; commit(); render(); } }); return h('div', {class: 'val'}, n); })());
+    body.append(box);
+  });
+  body.append(h('div', {class: 'row'}, (() => { const n = h('input', {type: 'text', placeholder: '+ нова категорія (Enter)'}); n.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && n.value.trim()){ db.categories.push({id: nid(), name: n.value.trim(), auto: null, values: []}); catVer++; commit(); render(); } }); return h('div', {class: 'grow'}, n); })()));
+}
+
+
+/* достовірні поля: модель, камера, компонування, цілісність — проставляються автоматично кліпам, яких ви ще не позначали */
+function applyReliable(){
+  const R = roles(), modelCat = db.categories.find(c => c.auto === 'performers');
+  const cats = [modelCat && modelCat.id, R.camCat, R.compCat, R.partCat].filter(Boolean);
+  let n = 0;
+  ensureModels();
+  for (const c of db.clips){
+    if (c.removed) continue;
+    if (isTagged(c)){   /* позначені вручну: лише дописуємо ім'я моделі, якщо воно порожнє */
+      if (modelCat && c.modelVal && !(((c.tags || {})[modelCat.id] || []).length)){ (c.tags = c.tags || {})[modelCat.id] = [c.modelVal]; n++; }
+      continue;
+    }
+    const info = clipInfo(c), t = {};
+    for (const id of cats){ const ids = [...info.sug[id]]; if (ids.length) t[id] = ids; }
+    if (modelCat && !t[modelCat.id] && (c.performers || []).length === 1){
+      const v = modelCat.values.find(x => x.label.toLowerCase() === String(c.performers[0]).toLowerCase());
+      if (v) t[modelCat.id] = [v.id];
+    }
+    if (Object.keys(t).length){ c.tags = t; c.autoTags = true; n++; } else if (c.autoTags){ c.tags = {}; c.autoTags = false; }
+  }
+  return n;
+}
+
+/* ---------- імпорт каталогу ---------- */
+function importCatalog(text){
+  let arr;
+  try { arr = JSON.parse(text); if (!Array.isArray(arr)) throw new Error('очікується список кліпів'); } catch(e){ toast('Не вдалося прочитати: ' + e.message); return; }
+  const byId = new Map(db.clips.map(c => [c.id, c]));
+  let added = 0, upd = 0;
+  const modelCat = db.categories.find(c => c.auto === 'performers');
+  const known = new Set(modelCat ? modelCat.values.map(v => v.label.toLowerCase()) : []);
+  for (const x of arr){
+    if (!x.id) continue;
+    const rec = {id: String(x.id), title: x.title || '', url: x.url || '', date: x.date || '', category: x.category || '',
+      c4s_keywords: x.c4s_keywords || [], performers: Array.isArray(x.performers) ? x.performers : (x.performers ? [x.performers] : []),
+      description: plain(x.description).slice(0, 700), thumb: x.thumb || '', preview: x.preview || '', duration: x.duration || '', removed: !!x.removed};
+    const old = byId.get(rec.id);
+    if (old){ Object.assign(old, rec); upd++; }
+    else { rec.tags = {}; db.clips.push(rec); byId.set(rec.id, rec); added++; }
+    if (modelCat) for (const p of rec.performers){
+      if (p && !known.has(p.toLowerCase())){ modelCat.values.push(mkVal(p, [p.toLowerCase()])); known.add(p.toLowerCase()); }
+    }
+  }
+  catVer++; cache.clear();
+  const filled = applyReliable();
+  SYNC.catDirty = true;
+  commit(); render();
+  toast(`Імпорт: нових ${added}, оновлено ${upd}; достовірні поля проставлено: ${filled}`);
+}
+
+/* ================= запуск ================= */
+async function start(){
+if (!GH.ready() && !localStorage.getItem(LOCAL_KEY)){ ghSetupScreen($('#app'), () => location.reload()); return; }
+$('#app').innerHTML = '<div style="padding:40px;text-align:center;color:#888">Завантаження бази зі сховища…</div>';
+await loadDb();
+(function migrate(){ if (ensureModels() > 0){ applyReliable(); commit(); } })();
+
+/* ---------- збільшення мініатюр ---------- */
+(function(){
+  const z = document.createElement('div'); z.id = 'zoom'; const zi = document.createElement('img'); zi.referrerPolicy = 'no-referrer'; z.append(zi);
+  const lb = document.createElement('div'); lb.id = 'lightbox'; const li = document.createElement('img'); li.referrerPolicy = 'no-referrer'; lb.append(li);
+  document.body.append(z, lb);
+  const fine = matchMedia('(hover:hover) and (pointer:fine)').matches;
+  const big = el => el.dataset.big || el.src;
+  function place(e){
+    const w = Math.min(720, innerWidth * 0.5), h0 = w * 9 / 16 + 4;
+    z.style.width = w + 'px';
+    let x = e.clientX + 20, y = e.clientY - h0 / 2;
+    if (x + w > innerWidth - 8) x = e.clientX - w - 20;
+    if (x < 8) x = 8;
+    y = Math.max(8, Math.min(y, innerHeight - h0 - 8));
+    z.style.left = x + 'px'; z.style.top = y + 'px';
+  }
+  document.addEventListener('mouseover', e => {
+    if (!fine || !e.target.matches || !e.target.matches('.clip img')) return;
+    zi.src = big(e.target); z.style.display = 'block'; place(e);
+  });
+  document.addEventListener('mousemove', e => { if (z.style.display === 'block') place(e); });
+  document.addEventListener('mouseout', e => { if (e.target.matches && e.target.matches('.clip img')) z.style.display = 'none'; });
+  document.addEventListener('click', e => {
+    if (e.target.matches && e.target.matches('.clip img')){ z.style.display = 'none'; li.src = big(e.target); lb.style.display = 'flex'; }
+    else if (lb.style.display === 'flex') lb.style.display = 'none';
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') lb.style.display = 'none'; });
+})();
+
+const restored = loadDraft();
+/* Дані з адреси (#title=...&forum=...&wayshare=...), напр. з queue.html.
+   Скарга, що вже складається, при цьому НЕ очищається — нові пункти додаються до неї. */
+function applyHash(){
+  const hp = new URLSearchParams(location.hash.slice(1));
+  if (!hp.get('title') && !hp.get('forum') && !hp.get('wayshare')) return false;
+  ui.tab = 'match'; ui.infrOff.clear();
+  ui.forumTitle = hp.get('title') || ''; ui.chips = ui.forumTitle ? autoChips(ui.forumTitle) : {};
+  ui.forumUrl = hp.get('forum') || '';
+  ui.infrUrl = hp.get('wayshare') || '';
+  // прибрати дані з адреси, щоб наступне надсилання (навіть того самого) знову спрацювало
+  try { history.replaceState(null, '', location.pathname + location.search); } catch(e){}
+  return true;
+}
+applyHash();
+window.addEventListener('hashchange', () => {
+  if (!applyHash()) return;
+  render(); window.scrollTo(0, 0);
+  toast(ui.pairs.length ? `Нові дані підставлено. У скарзі вже ${ui.pairs.length} пункт(ів) — вони збережені.` : 'Нові дані підставлено.');
+});
+/* синхронізація скарги між вкладками бази */
+window.addEventListener('storage', e => {
+  if (e.key !== DRAFT_KEY) return;
+  const before = ui.pairs.length;
+  if (!e.newValue){ ui.pairs = []; ui.text = ''; ui.textEdited = false; }
+  else loadDraft();
+  if (ui.tab === 'match' && before !== ui.pairs.length) render();
+});
+document.addEventListener('keydown', e => {
+  if (ui.tab !== 'tags' || /INPUT|TEXTAREA|SELECT/.test((e.target || {}).tagName || '')) return;
+  const idxs = filteredIdx(), pos = idxs.indexOf(ui.idx);
+  if (e.key === 'ArrowRight' && pos < idxs.length - 1){ ui.idx = idxs[pos + 1]; render(); }
+  if (e.key === 'ArrowLeft' && pos > 0){ ui.idx = idxs[pos - 1]; render(); }
+});
+window.__bossy = {get db(){ return db; }, ui, importCatalog, search, buildComplaint, clipInfo, autoChips, render, suggest, sibMap, filteredIdx, applyReliable, sibKey, isTagged, syncNow, pullRemote, SYNC};
+render();
+if (restored) toast(`Відновлено незакінчену скаргу: ${restored} пункт(ів).`);
+/* зміни з інших пристроїв: при поверненні на вкладку і раз на 2 хвилини */
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pullRemote(); });
+setInterval(() => { if (!document.hidden) pullRemote(); }, 120000);
+window.addEventListener('online', () => scheduleSync(300));
+}
+start();
+})();
+</script>
+</body></html>
