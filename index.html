@@ -31,8 +31,8 @@ color:#fff;margin-right:4px;vertical-align:2px}.REVIVED{background:var(--rev)}.N
 .lk{margin-bottom:4px}.st{font-size:12px;font-weight:600}
 .st.revived{color:var(--rev)}
 .hid{border-left:3px solid #b7791f;padding-left:8px;display:flex;flex-direction:column;gap:4px}
-.kn{font-size:12px}.Bhidden{background:#b7791f}.st.repl{color:#7a4fc4;font-weight:400}
-.links .st.repl a{display:inline}.st.sent{color:var(--mut);font-weight:400}.st.draft{color:#b7791f}.st.none{color:var(--ink)}
+.kn{font-size:12px}.Bhidden{background:#b7791f}.Bchanged{background:#c0392b}.rcn{font-size:13px;margin:4px 0;color:var(--rev)}.st.repl{color:#7a4fc4;font-weight:400}
+.links .st.repl a{display:inline}.st.sent{color:var(--mut);font-weight:400}.st.draft{color:#b7791f}.st.none{color:var(--ink)}.st.dead{color:var(--new)}
 .Brevived{background:var(--rev)}.Bdraft{background:#b7791f}
 .card.s-revived{border-color:var(--rev);border-width:2px}
 .mx{width:100%;font-size:13px;color:var(--mut)}.mx.up{color:var(--new);font-weight:600}
@@ -72,7 +72,10 @@ box-shadow:0 8px 30px rgba(0,0,0,.45);background:#111;max-width:min(640px,60vw);
 <script>
 let DATA = {cards: [], counts: {tezfiles: 0, keep2share: 0}, generated: '', maxnum: null, tez: [], k2s: [], replacements: []};
 let JR = [];          // журнал скарг зі сховища
-let REV = {};         // посилання, відкриті вручну з прихованих дописів: {допис: [посилання]}
+let REV = {};
+let DEADSET = new Set();
+let TZR = {};            // tzlrefs.json: {допис: ідентифікатор посилання, коли його відкрили}
+const rcActive = c => !!(c.hidden && c.rc && c.tref && TZR[c.post] !== c.tref);   // перевірені й видалені посилання (з queue.json)         // посилання, відкриті вручну з прихованих дописів: {допис: [посилання]}
 /* посилання картки: для прихованого допису — відкриті вручну */
 const effLinks = c => c.hidden ? (REV[c.post] || []) : c.links;
 const markKeys = c => effLinks(c).length ? effLinks(c) : [c.post];
@@ -124,13 +127,14 @@ function ago(ts){
    draft — у поточній (ще не збереженій у журнал) скарзі; none — скарг не було */
 function linkState(c, l, J, D){
   const last = J[l] || 0, ld = (c.ld || {})[l] || 0;
+  if (DEADSET.has(l)) return {s: 'dead', last};
   if (last && ld > last) return {s: 'revived', last};
   if (last) return {s: 'sent', last};
   if (D.has(l)) return {s: 'draft'};
   return {s: 'none'};
 }
-const RANK = {revived: 0, hidden: 1, none: 1, draft: 2, sent: 3};
-const CARD_LABEL = {revived: 'ОЖИЛО ПІСЛЯ СКАРГИ', draft: 'У ЧЕРНЕТЦІ СКАРГИ', hidden: 'ПОСИЛАННЯ ПРИХОВАНЕ'};
+const RANK = {revived: 0, changed: 0, hidden: 1, none: 1, draft: 2, sent: 3, dead: 4};
+const CARD_LABEL = {changed: 'ПОСИЛАННЯ ЗМІНИЛОСЬ', revived: 'ОЖИЛО ПІСЛЯ СКАРГИ', draft: 'У ЧЕРНЕТЦІ СКАРГИ', hidden: 'ПОСИЛАННЯ ПРИХОВАНЕ'};
 
 function draw(){
   const J = journal(), D = draftSet();
@@ -139,14 +143,14 @@ function draw(){
   const rows = DATA.cards.map(c => {
     const L = effLinks(c), K = markKeys(c);
     const ls = L.map(l => ({l, ...linkState(c, l, J, D)}));
-    const st = c.hidden && !L.length ? 'hidden' : ls.reduce((a, x) => RANK[x.s] < RANK[a] ? x.s : a, 'sent');
+    const st = rcActive(c) ? 'changed' : c.hidden && !L.length ? 'hidden' : ls.reduce((a, x) => RANK[x.s] < RANK[a] ? x.s : a, 'dead');
     const manual = JR.some(j => j.manual && (j.pairs || []).length && j.pairs.every(p => K.includes(p.infr)) && K.every(l => j.pairs.some(p => p.infr === l)));
-    return {c, ls, st, done: st === 'sent' || manual, manual};
+    return {c, ls, st, done: st !== 'changed' && (st === 'sent' || st === 'dead' || manual), manual};
   });
   rows.sort((a, b) => (a.done - b.done) || (RANK[a.st] - RANK[b.st]) ||
     ((a.st === 'hidden' && b.st === 'hidden') ? ((b.c.num || 0) - (a.c.num || 0)) : 0) ||
     ((b.c.flags.length > 0) - (a.c.flags.length > 0)) || a.c.title.localeCompare(b.c.title));
-  const cnt = {revived: 0, hidden: 0, none: 0, draft: 0, sent: 0, done: 0};
+  const cnt = {revived: 0, changed: 0, hidden: 0, none: 0, draft: 0, sent: 0, dead: 0, done: 0};
   let shown = 0;
   for (const r of rows){
     cnt[r.st]++; if (r.done) cnt.done++;
@@ -166,7 +170,9 @@ function draw(){
     const linkLine = x => el('div', {class: 'lk'},
       el('a', {href: x.l, target: '_blank', rel: 'noopener noreferrer'}, x.l),
       x.s === 'revived' ? el('div', {class: 'st revived'}, `скарга ${fmt(x.last)} спрацювала, але файл ожив — потрібна нова скарга`) :
-      x.s === 'sent' ? el('div', {class: 'st sent'}, `скарга подана ${fmt(x.last)} (${ago(x.last)}), файл ще живий`) :
+      x.s === 'dead' ? el('div', {class: 'st dead'}, 'файл видалено ✓' + (x.last ? ` (скарга ${fmt(x.last)})` : '')) :
+      x.s === 'sent' ? el('div', {class: 'st sent'}, `скарга подана ${fmt(x.last)} (${ago(x.last)}), ` +
+        (!c.hidden || (DATA.tez || []).includes(x.l) || (DATA.k2s || []).includes(x.l) ? 'файл ще живий' : 'стан файлу ще не перевірено')) :
       x.s === 'draft' ? el('div', {class: 'st draft'}, 'у поточній скарзі в базі, ще не збережено в журнал') :
       el('div', {class: 'st none'}, 'скарг ще не було'),
       ((c.repl || {})[x.l] || []).map(r => el('div', {class: 'st repl'}, 'замінило ',
@@ -190,8 +196,8 @@ function draw(){
   }
   const m = DATA.maxnum;
   document.getElementById('sum').textContent =
-    `${DATA.cards.length} дописів · без скарги ${cnt.none} · приховані ${cnt.hidden} · ожили після скарги ${cnt.revived} · ` +
-    `у чернетці ${cnt.draft} · скарга подана ${cnt.sent}` +
+    `${DATA.cards.length} дописів · без скарги ${cnt.none} · приховані ${cnt.hidden} · посилання змінилось ${cnt.changed} · ожили після скарги ${cnt.revived} · ` +
+    `у чернетці ${cnt.draft} · скарга подана ${cnt.sent} · видалено ${cnt.dead}` +
     ` · tezfiles: ${DATA.counts.tezfiles}, keep2share: ${DATA.counts.keep2share} · дані: ${DATA.generated || '—'}`;
   drawExtra();
   const mx = document.getElementById('maxnum');
@@ -211,10 +217,15 @@ function hiddenBox(c){
     const urls = (inp.value.match(/https?:\/\/[^\s"'<>]+/g) || []);
     if (!urls.length){ inp.focus(); return; }
     btn.disabled = true; btn.textContent = 'Зберігаю…';
-    try { await saveRevealed(c.post, urls, []); } catch(e){ alert('Не вдалося зберегти: ' + e.message); }
+    try { await saveRevealed(c.post, urls, []); if (rcActive(c)) await saveRef(c.post, c.tref); } catch(e){ alert('Не вдалося зберегти: ' + e.message); }
     await load();
   }}, 'Зберегти');
+  const same = rcActive(c) ? el('button', {class: 'btn', onclick: async () => {
+    same.disabled = true; try { await saveRef(c.post, c.tref); } catch(e){ alert('Не вдалося зберегти: ' + e.message); } await load();
+  }}, 'Посилання те саме') : null;
   return el('div', {class: 'hid'},
+    rcActive(c) ? el('div', {class: 'rcn'}, `Ідентифікатор посилання в дописі змінився (${c.rc}) — пірат, імовірно, замінив посилання. ` +
+      'Відкрий допис і встав нове посилання; якщо воно те саме, що нижче, натисни «Посилання те саме».', same) : null,
     el('div', {class: 'mut'}, 'Файл: ', el('b', {}, c.fname || '?'),
       ' · посилання відкривається на сайті кнопкою «Show Player and Link» після перевірки'),
     (c.known || []).length ? el('div', {class: 'kn'}, 'Цей файл уже відомий: ',
@@ -272,6 +283,10 @@ function bulkBox(){
 }
 let BULK_MSG = '';
 
+async function saveRef(post, ref){
+  await GH.update('tzlrefs.json', t => { const d = t ? JSON.parse(t) : {}; d[post] = ref; return JSON.stringify(d, null, 1); }, 'tzl ref');
+  TZR[post] = ref;
+}
 async function saveRevealed(post, add, remove){
   await GH.update('revealed.json', t => {
     const d = t ? JSON.parse(t) : {};
@@ -350,9 +365,11 @@ function drawExtra(){
 async function load(manual){
   const w = document.getElementById('warn');
   try {
-    const [q, j, rv] = await Promise.all([GH.get('queue.json'), GH.get('journal.json'), GH.get('revealed.json')]);
+    const [q, j, rv, tz] = await Promise.all([GH.get('queue.json'), GH.get('journal.json'), GH.get('revealed.json'), GH.get('tzlrefs.json')]);
+    TZR = tz ? JSON.parse(tz.text) : {};
     REV = rv ? JSON.parse(rv.text) : {};
     if (q) DATA = Object.assign(DATA, JSON.parse(q.text));
+    DEADSET = new Set(DATA.dead || []);
     JR = j ? (JSON.parse(j.text).complaints || []) : [];
     LOADED = true;
     let warn = '';

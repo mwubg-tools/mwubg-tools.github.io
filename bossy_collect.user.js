@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bossy: збір прихованих посилань
 // @namespace    mwubg-tools
-// @version      1.1
+// @version      1.2
 // @description  Конвеєр: відкриває приховані дописи з черги по одному; після того як ви самі натиснете «Show Player and Link» і пройдете перевірку, записує посилання в сховище і переходить до наступного.
 // @match        https://femdomhd.org/*
 // @match        https://femdom.zone/*
@@ -65,12 +65,44 @@
     }
     throw new Error('не вдалося записати: забагато одночасних змін');
   }
-  async function saveLinks(posts, links) {
+  async function saveLinks(posts, links, refPost) {
     await updateFile('revealed.json', t => {
       const d = t ? JSON.parse(t) : {};
       for (const p of posts) { const cur = d[p] || []; for (const l of links) if (!cur.includes(l)) cur.push(l); d[p] = cur; }
       return JSON.stringify(d, null, 1);
     }, 'revealed links (collector)');
+    // ідентифікатор посилання на сторінці в момент відкриття: монітор порівнює з ним наступні
+    if (refPost && PAGE_REF) await updateFile('tzlrefs.json', t => {
+      const d = t ? JSON.parse(t) : {}; d[refPost] = PAGE_REF; return JSON.stringify(d, null, 1);
+    }, 'tzl ref (collector)');
+  }
+  // ідентифікатори прихованих посилань на сторінці (читаємо одразу, до натискання кнопки)
+  const PAGE_REF = (() => { const r = []; document.querySelectorAll('[data-tzl-ref]').forEach(e => {
+    const v = (e.getAttribute('data-tzl-ref') || '').trim(); if (v && !r.includes(v)) r.push(v); }); return r.join('|'); })();
+
+  /* ---------------- дані зі сховища ---------------- */
+  async function loadAll() {
+    const [q, rv, tz] = await Promise.all([getFile('queue.json'), getFile('revealed.json'), getFile('tzlrefs.json')]);
+    if (!q) throw new Error('у сховищі ще немає черги');
+    const Q = JSON.parse(q.text), rev = rv ? JSON.parse(rv.text) : {}, tzr = tz ? JSON.parse(tz.text) : {};
+    const dead = new Set(Q.dead || []), hp = Q.hidden_posts || [], cards = Q.cards || [];
+    const byNum = {};
+    for (const x of [...hp, ...cards.filter(c => c.hidden)])
+      if (x.num != null) { const a = byNum[x.num] = byNum[x.num] || []; if (!a.includes(x.post)) a.push(x.post); }
+    // закриті дописи, де всі відомі посилання вже видалені
+    const deadHidden = hp.filter(h => (rev[h.post] || []).length && rev[h.post].every(l => dead.has(l)));
+    return {Q, rev, tzr, dead, hp, cards, byNum, deadHidden};
+  }
+  function makeList(items, D) {
+    const list = [], seen = new Set();
+    for (const c of items.slice().sort((a, b) => (b.num || 0) - (a.num || 0))) {
+      const key = c.num != null ? 'n' + c.num : c.post;
+      if (seen.has(key)) continue;        // той самий файл на іншому сайті / в іншому дописі — один раз
+      seen.add(key);
+      list.push({post: c.post, num: c.num, title: c.title, all: c.num != null ? D.byNum[c.num] : [c.post],
+                 known: D.rev[c.post] || [], kref: D.tzr[c.post] || c.known || ''});
+    }
+    return list;
   }
 
   /* ---------------- стан конвеєра ---------------- */
@@ -85,31 +117,37 @@
     GM_setValue('gh', {owner: owner.trim(), repo: repo.trim(), token: token.trim()});
     return true;
   }
-  async function startRun() {
+  async function startRun(mode) {
+    mode = mode === 'dead' ? 'dead' : 'todo';
     if (!ensureCfg()) return;
     say('Завантажую чергу…');
     try {
-      const [q, rv] = await Promise.all([getFile('queue.json'), getFile('revealed.json')]);
-      if (!q) { say('У сховищі ще немає черги.'); return; }
-      const cards = JSON.parse(q.text).cards || [];
-      const revealed = rv ? JSON.parse(rv.text) : {};
-      const byNum = {}, list = [], seen = new Set();
-      for (const c of cards) if (c.hidden && c.num != null) (byNum[c.num] = byNum[c.num] || []).push(c.post);
-      const todo = cards.filter(c => c.hidden && !(revealed[c.post] || []).length)
-                        .sort((a, b) => (b.num || 0) - (a.num || 0));
-      for (const c of todo) {
-        const key = c.num != null ? 'n' + c.num : c.post;
-        if (seen.has(key)) continue;        // той самий файл на іншому сайті / в іншому дописі — один раз
-        seen.add(key);
-        list.push({post: c.post, num: c.num, title: c.title, all: c.num != null ? byNum[c.num] : [c.post]});
-      }
+      const D = await loadAll();
+      const items = mode === 'dead' ? D.deadHidden :
+        D.cards.filter(c => c.hidden && (!(D.rev[c.post] || []).length || (c.rc && c.tref && D.tzr[c.post] !== c.tref)));
+      const list = makeList(items, D);
+      if (mode === 'dead' && !list.length) { say('Закритих дописів, де всі відомі посилання видалені, немає.'); return; }
       if (!list.length) {
         say('У черзі немає прихованих дописів без посилання.' +
             (isHiddenPost() ? ' Цей допис стежу окремо: натисніть «Show Player and Link».' :
              ' Нові дописи потрапляють у чергу після перевірки монітором; поки що відкривайте їх самі — посилання збережеться.'));
         return;
       }
-      setRun({list, idx: 0, saved: 0, skipped: 0, started: Date.now()});
+      setRun({list, idx: 0, saved: 0, skipped: 0, changed: 0, mode, started: Date.now()});
+      go();
+    } catch (e) { say('Помилка: ' + e.message); }
+  }
+  /* Пробне відкриття: один випадковий закритий допис, де всі відомі посилання видалені.
+     Якщо посилання там уже нове — пірат перезаливає, і варто відкрити решту. */
+  async function startProbe() {
+    if (!ensureCfg()) return;
+    say('Завантажую чергу…');
+    try {
+      const D = await loadAll();
+      const list = makeList(D.deadHidden, D);
+      if (!list.length) { say('Закритих дописів, де всі відомі посилання видалені, немає — пробувати нічого.'); return; }
+      const item = list[Math.floor(Math.random() * list.length)];
+      setRun({list: [item], idx: 0, saved: 0, skipped: 0, changed: 0, mode: 'probe', total: list.length, started: Date.now()});
       go();
     } catch (e) { say('Помилка: ' + e.message); }
   }
@@ -127,7 +165,8 @@
   function finish() {
     const r = run();
     setRun(null);
-    say(`Готово. Збережено: ${r ? r.saved : 0}, пропущено: ${r ? r.skipped : 0}. Оновіть чергу — посилання вже там.`);
+    say(`Готово. Збережено: ${r ? r.saved : 0}, з них нових (замінених) посилань: ${r ? r.changed || 0 : 0}, ` +
+        `пропущено: ${r ? r.skipped : 0}. Оновіть чергу — посилання вже там.`);
     panelButtons();
   }
 
@@ -153,7 +192,9 @@
     btns.innerHTML = '';
     const r = run();
     if (!r) {
-      button('Почати збір', startRun, true);
+      button('Почати збір', () => startRun('todo'), true);
+      button('Пробне відкриття', startProbe);
+      button('Усі закриті з видаленими', () => startRun('dead'));
       if (cfg()) button('Змінити ключ', () => { GM_deleteValue('gh'); say('Ключ видалено з юзерскрипта.'); panelButtons(); });
       return;
     }
@@ -183,8 +224,9 @@
   }
   function watch() {
     const r = run(), item = r.list[r.idx];
-    say(`${r.idx + 1} з ${r.list.length}` + (item.num != null ? ` · файл ${item.num}` : '') +
-        ` · збережено ${r.saved}.\nНатисніть «Show Player and Link» (і галочку перевірки, якщо з'явиться).`);
+    say((r.mode === 'probe' ? `Пробне відкриття · файл ${item.num != null ? item.num : '?'} · відомі посилання видалені.` :
+        `${r.idx + 1} з ${r.list.length}` + (item.num != null ? ` · файл ${item.num}` : '') + ` · збережено ${r.saved}.`) +
+        `\nНатисніть «Show Player and Link» (і галочку перевірки, якщо з'явиться).`);
     const btn = document.querySelector('.tzl-reveal, .tzl-slot button');
     if (btn) {
       btn.scrollIntoView({block: 'center'});
@@ -203,8 +245,23 @@
         // посилання записуємо в усі дописи з тим самим номером файлу (інші сайти, дублі)
         const posts = new Set(item.all || [item.post]);
         if (item.num != null && nums.size && !nums.has(item.num)) { posts.clear(); posts.add(item.post); }
-        await saveLinks([...posts], links);
-        const x = run(); x.saved++;
+        await saveLinks([...posts], links, item.post);
+        const isNew = links.some(l => !(item.known || []).includes(l));
+        const refChanged = !!(PAGE_REF && item.kref && PAGE_REF !== item.kref);
+        if (run().mode === 'probe') {
+          const t = run().total; setRun(null);
+          say((isNew ? `ПОСИЛАННЯ ЗАМІНЕНО: ${links.join(' ')}\nСхоже, пірат перезаливає видалені файли. ` :
+               `Посилання те саме, що й раніше (видалене) — перезаливу не видно. `) +
+              (isNew ? (refChanged ? 'Ідентифікатор посилання теж змінився — монітор помічатиме такі заміни сам. ' :
+                                     'Ідентифікатор посилання НЕ змінився — монітор такі заміни сам не бачить, потрібні пробні відкриття. ')
+                     : '') + `\nЗакритих дописів із видаленими посиланнями: ${t}.`);
+          btns.innerHTML = '';
+          button(`Відкрити всі (${t})`, () => startRun('dead'), isNew);
+          button('Ще одна пробна', startProbe, !isNew);
+          button('Готово', () => { say('Гаразд.'); panelButtons(); });
+          return;
+        }
+        const x = run(); x.saved++; if (isNew) x.changed = (x.changed || 0) + 1;
         // наступні пункти з тими самими номерами вже не потрібні
         let skip = 1;
         while (x.idx + skip < x.list.length && x.list[x.idx + skip].num != null && nums.has(x.list[x.idx + skip].num)) skip++;
@@ -240,9 +297,10 @@
         const posts = new Set([thisPost()]);
         const nums = new Set(links.map(fileNum).filter(n => n != null));
         const q = await getFile('queue.json');   // той самий файл в інших дописах / на інших сайтах
-        if (q && nums.size) for (const c of (JSON.parse(q.text).cards || []))
-          if (c.num != null && nums.has(c.num) && c.post) posts.add(c.post);
-        await saveLinks([...posts], links);
+        if (q && nums.size) { const Q = JSON.parse(q.text);
+          for (const c of [...(Q.cards || []), ...(Q.hidden_posts || [])])
+            if (c.num != null && nums.has(c.num) && c.post) posts.add(c.post); }
+        await saveLinks([...posts], links, thisPost());
         say(`Збережено ✓ (дописів: ${posts.size}). Можна відкривати наступний.`);
         panelButtons();
       } catch (e) {
