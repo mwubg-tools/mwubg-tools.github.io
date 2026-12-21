@@ -63,6 +63,7 @@ box-shadow:0 8px 30px rgba(0,0,0,.45);background:#111;max-width:min(640px,60vw);
   <div id="maxnum" class="mx"></div>
 </header>
 <div id="warn" class="warn" style="display:none"></div>
+<div id="bulk"></div>
 <main id="list"></main>
 <section id="extra"></section>
 <div id="zoom"><img alt=""></div>
@@ -134,6 +135,7 @@ const CARD_LABEL = {revived: 'ОЖИЛО ПІСЛЯ СКАРГИ', draft: 'У Ч
 function draw(){
   const J = journal(), D = draftSet();
   const list = document.getElementById('list'); list.innerHTML = '';
+  const bk = document.getElementById('bulk'); bk.innerHTML = ''; const bb = bulkBox(); if (bb) bk.append(bb);
   const rows = DATA.cards.map(c => {
     const L = effLinks(c), K = markKeys(c);
     const ls = L.map(l => ({l, ...linkState(c, l, J, D)}));
@@ -142,6 +144,7 @@ function draw(){
     return {c, ls, st, done: st === 'sent' || manual, manual};
   });
   rows.sort((a, b) => (a.done - b.done) || (RANK[a.st] - RANK[b.st]) ||
+    ((a.st === 'hidden' && b.st === 'hidden') ? ((b.c.num || 0) - (a.c.num || 0)) : 0) ||
     ((b.c.flags.length > 0) - (a.c.flags.length > 0)) || a.c.title.localeCompare(b.c.title));
   const cnt = {revived: 0, hidden: 0, none: 0, draft: 0, sent: 0, done: 0};
   let shown = 0;
@@ -221,8 +224,54 @@ function hiddenBox(c){
     rev.length ? el('div', {class: 'mut'}, 'Додано вручну (повна перевірка підтвердить статус): ',
       rev.map(l => el('div', {}, el('a', {href: l, target: '_blank', rel: 'noopener noreferrer', style: 'display:inline;word-break:break-all'}, l), ' ',
         el('button', {class: 'btn', style: 'padding:0 6px;font-size:12px', title: 'Прибрати', onclick: async () => { await saveRevealed(c.post, [], [l]); await load(); }}, '✕')))) : null,
-    el('div', {class: 'row', style: 'padding-top:4px'}, inp, btn));
+    el('div', {class: 'row', style: 'padding-top:4px'}, inp, btn,
+      navigator.clipboard && navigator.clipboard.readText ? el('button', {class: 'btn', onclick: async e => {
+        let t = '';
+        try { t = await navigator.clipboard.readText(); } catch(_){ alert('Браузер не дав прочитати буфер обміну. Вставте посилання в поле вручну.'); return; }
+        const urls = t.match(/https?:\/\/[^\s"'<>]+/g) || [];
+        if (!urls.length){ alert('У буфері немає посилання.'); return; }
+        e.target.disabled = true; e.target.textContent = 'Зберігаю…';
+        try { await saveRevealed(c.post, urls, []); } catch(err){ alert('Не вдалося зберегти: ' + err.message); }
+        await load();
+      }}, 'Вставити з буфера') : null));
 }
+const fileNum = u => { const m = /(Boss[A-Za-z]*?)(\d+)[^\/\d]*?\.mp4/i.exec(decodeURIComponent(String(u).split('?')[0].split('/').pop() || '')); return m ? +m[2] : null; };
+function bulkBox(){
+  const hidden = DATA.cards.filter(c => c.hidden && !(REV[c.post] || []).length);
+  if (!hidden.length) return null;
+  const ta = el('textarea', {rows: 4, placeholder: 'Вставте сюди посилання з прихованих дописів — скільки завгодно, у будь-якому порядку. Сторінка розкладе їх по картках за номером файлу (BossGiCFS###).', style: 'width:100%;font:inherit;font-size:13px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)'});
+  const res = el('div', {class: 'mut', style: 'margin-top:6px'});
+  const go = el('button', {class: 'btn primary', onclick: async () => {
+    const urls = [...new Set(ta.value.match(/https?:\/\/[^\s"'<>]+/g) || [])];
+    if (!urls.length){ ta.focus(); return; }
+    const byNum = {};
+    for (const c of DATA.cards.filter(c => c.hidden && c.num != null)) (byNum[c.num] = byNum[c.num] || []).push(c.post);
+    const plan = {}, lost = [];
+    for (const u of urls){
+      const posts = byNum[fileNum(u)];
+      if (posts) for (const p of posts) (plan[p] = plan[p] || []).push(u); else lost.push(u);
+    }
+    const nPosts = Object.keys(plan).length;
+    if (!nPosts){ res.textContent = 'Жодне посилання не вдалося розкласти: номери файлів не збігаються з прихованими картками.'; return; }
+    go.disabled = true; go.textContent = 'Зберігаю…';
+    try {
+      await GH.update('revealed.json', t => {
+        const d = t ? JSON.parse(t) : {};
+        for (const [p, us] of Object.entries(plan)){ const cur = d[p] || []; for (const u of us) if (!cur.includes(u)) cur.push(u); d[p] = cur; }
+        return JSON.stringify(d, null, 1);
+      }, 'revealed links (bulk)');
+      BULK_MSG = `Розкладено ${urls.length - lost.length} посилань у ${nPosts} карток.` + (lost.length ? ` Не розкладено (немає прихованої картки з таким номером): ${lost.join(' ')}` : '');
+    } catch(e){ BULK_MSG = 'Не вдалося зберегти: ' + e.message; }
+    await load();
+  }}, 'Розкласти по картках');
+  if (BULK_MSG) res.textContent = BULK_MSG;
+  return el('div', {class: 'box', style: 'margin:0 14px 4px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px'},
+    el('div', {style: 'font-weight:600'}, `Пакетна вставка: прихованих дописів без посилання — ${hidden.length}`),
+    el('div', {class: 'mut', style: 'margin:2px 0 6px'}, 'Відкривайте дописи підряд, збирайте посилання в будь-який блокнот, потім вставте всі сюди.'),
+    ta, el('div', {class: 'row', style: 'padding-top:6px'}, go), res);
+}
+let BULK_MSG = '';
+
 async function saveRevealed(post, add, remove){
   await GH.update('revealed.json', t => {
     const d = t ? JSON.parse(t) : {};
@@ -233,6 +282,7 @@ async function saveRevealed(post, add, remove){
   }, 'revealed link');
 }
 
+let UNCHECKED = new Set();
 /* ---- tezfiles / keep2share і заміщення ---- */
 function drawExtra(){
   const x = document.getElementById('extra'); x.innerHTML = '';
@@ -272,14 +322,20 @@ function drawExtra(){
         el('div', {class: 'row', style: 'margin:0 0 8px;padding:0'}, copyBtn(g), withMark ? markBtn(name, g) : null),
         g.map(l => el('div', {}, el('a', {href: l, target: '_blank', rel: 'noopener noreferrer'}, l),
           key === 'sent' ? el('span', {class: 'mut'}, ` — скарга ${fmt(J[l])}`) :
-          key === 'revived' && LD[l] ? el('span', {class: 'mut'}, ` — видаляли ${fmt(LD[l])}`) : null)));
+          key === 'revived' && LD[l] ? el('span', {class: 'mut'}, ` — видаляли ${fmt(LD[l])}`) :
+          UNCHECKED.has(l) ? el('span', {class: 'mut'}, ' — додано вручну, ще не перевірено') : null)));
     };
     x.append(el('h2', {}, `${name}: живих ${arr.length}`),
       block('revived', 'Ожили після скарги', 'Файл уже видаляли, а він знову живий — потрібна повторна скарга.', true),
       block('new', 'Нові — скарг ще не було', 'Скопіюйте, подайте скаргу через форму ' + name + ', потім натисніть «Скаргу на ці подано».', true),
       block('sent', 'Скаргу подано — чекаємо видалення', 'Зникнуть звідси, щойно файли видалять.', false));
   };
-  listBox('tezfiles', DATA.tez); listBox('keep2share', DATA.k2s);
+  const manualOf = host => [...new Set(Object.values(REV).flat())].filter(l =>
+    (host === 'tezfiles' ? /(^|\.)(tezfiles|tesfiles)\.com$/i : /(^|\.)(keep2share\.(cc|com)|k2s\.cc)$/i).test(new URL(l).hostname));
+  UNCHECKED = new Set();
+  const withManual = (host, arr) => { const out = (arr || []).slice();
+    for (const l of manualOf(host)) if (!out.includes(l)){ out.push(l); UNCHECKED.add(l); } return out; };
+  listBox('tezfiles', withManual('tezfiles', DATA.tez)); listBox('keep2share', withManual('keep2share', DATA.k2s));
   const rp = (DATA.replacements || []).slice(-30).reverse();
   if (rp.length){
     x.append(el('h2', {}, 'Останні заміщення (нове посилання замість видаленого)'),
