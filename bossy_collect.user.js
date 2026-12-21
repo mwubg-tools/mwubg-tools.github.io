@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bossy: збір прихованих посилань
 // @namespace    mwubg-tools
-// @version      1.0
+// @version      1.1
 // @description  Конвеєр: відкриває приховані дописи з черги по одному; після того як ви самі натиснете «Show Player and Link» і пройдете перевірку, записує посилання в сховище і переходить до наступного.
 // @match        https://femdomhd.org/*
 // @match        https://femdom.zone/*
@@ -77,13 +77,16 @@
   const run = () => GM_getValue('run', null);
   const setRun = r => r ? GM_setValue('run', r) : GM_deleteValue('run');
 
+  function ensureCfg() {
+    if (cfg()) return true;
+    const owner = prompt('Власник сховища (username GitHub):', 'mwubg-tools'); if (!owner) return false;
+    const repo = prompt('Репозиторій з даними:', 'data'); if (!repo) return false;
+    const token = prompt('Ключ доступу «browsers» (github_pat_…):'); if (!token) return false;
+    GM_setValue('gh', {owner: owner.trim(), repo: repo.trim(), token: token.trim()});
+    return true;
+  }
   async function startRun() {
-    if (!cfg()) {
-      const owner = prompt('Власник сховища (username GitHub):', 'mwubg-tools'); if (!owner) return;
-      const repo = prompt('Репозиторій з даними:', 'data'); if (!repo) return;
-      const token = prompt('Ключ доступу «browsers» (github_pat_…):'); if (!token) return;
-      GM_setValue('gh', {owner: owner.trim(), repo: repo.trim(), token: token.trim()});
-    }
+    if (!ensureCfg()) return;
     say('Завантажую чергу…');
     try {
       const [q, rv] = await Promise.all([getFile('queue.json'), getFile('revealed.json')]);
@@ -100,7 +103,12 @@
         seen.add(key);
         list.push({post: c.post, num: c.num, title: c.title, all: c.num != null ? byNum[c.num] : [c.post]});
       }
-      if (!list.length) { say('Збирати нічого: усі приховані дописи вже мають посилання.'); return; }
+      if (!list.length) {
+        say('У черзі немає прихованих дописів без посилання.' +
+            (isHiddenPost() ? ' Цей допис стежу окремо: натисніть «Show Player and Link».' :
+             ' Нові дописи потрапляють у чергу після перевірки монітором; поки що відкривайте їх самі — посилання збережеться.'));
+        return;
+      }
       setRun({list, idx: 0, saved: 0, skipped: 0, started: Date.now()});
       go();
     } catch (e) { say('Помилка: ' + e.message); }
@@ -215,10 +223,44 @@
     check();
   }
 
+  /* ---------------- окремий допис, відкритий вручну ---------------- */
+  const isHiddenPost = () => !!document.querySelector('.tzl-slot, [data-tzl-ref], .tzl-reveal');
+  const thisPost = () => { const c = document.querySelector('link[rel=canonical]'); return norm(c ? c.href : location.href.split('?')[0]); };
+  function watchSingle() {
+    let done = false;
+    const check = async () => {
+      if (done) return;
+      const links = findLinks();
+      if (!links.length) return;
+      done = true; obs.disconnect(); clearInterval(timer);
+      if (!cfg()) { say('Знайдено: ' + links.join(' ') + '\nЩоб зберегти, задайте ключ (кнопка нижче).');
+        btns.innerHTML = ''; button('Задати ключ і зберегти', () => { if (ensureCfg()) { done = false; check(); } }, true); return; }
+      say('Знайдено: ' + links.join(' ') + '\nЗберігаю…');
+      try {
+        const posts = new Set([thisPost()]);
+        const nums = new Set(links.map(fileNum).filter(n => n != null));
+        const q = await getFile('queue.json');   // той самий файл в інших дописах / на інших сайтах
+        if (q && nums.size) for (const c of (JSON.parse(q.text).cards || []))
+          if (c.num != null && nums.has(c.num) && c.post) posts.add(c.post);
+        await saveLinks([...posts], links);
+        say(`Збережено ✓ (дописів: ${posts.size}). Можна відкривати наступний.`);
+        panelButtons();
+      } catch (e) {
+        done = false;
+        say('Не вдалося зберегти: ' + e.message + '\nСпробую ще раз через 5 с.');
+        setTimeout(check, 5000);
+      }
+    };
+    const obs = new MutationObserver(check);
+    obs.observe(document.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['href', 'data-url', 'src']});
+    const timer = setInterval(check, 1000);
+  }
+
   ui();
   panelButtons();
   const r = run();
   if (r && onCurrent()) watch();
   else if (r) say(`Збір на паузі: ${r.idx + 1} з ${r.list.length}. Ця сторінка не з черги.`);
+  else if (isHiddenPost()) { say('Прихований допис. Натисніть «Show Player and Link» — посилання збережу сам.'); watchSingle(); }
   else say('Відкриває приховані дописи з черги по одному. Вам лишається натискати кнопку перевірки на кожному.');
 })();
