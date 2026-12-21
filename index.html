@@ -29,7 +29,9 @@ display:flex;flex-direction:column}
 color:#fff;margin-right:4px;vertical-align:2px}.REVIVED{background:var(--rev)}.NEW{background:var(--new)}
 .links a{display:block;font-size:12px;word-break:break-all;color:var(--acc)}
 .lk{margin-bottom:4px}.st{font-size:12px;font-weight:600}
-.st.revived{color:var(--rev)}.st.repl{color:#7a4fc4;font-weight:400}
+.st.revived{color:var(--rev)}
+.hid{border-left:3px solid #b7791f;padding-left:8px;display:flex;flex-direction:column;gap:4px}
+.kn{font-size:12px}.Bhidden{background:#b7791f}.st.repl{color:#7a4fc4;font-weight:400}
 .links .st.repl a{display:inline}.st.sent{color:var(--mut);font-weight:400}.st.draft{color:#b7791f}.st.none{color:var(--ink)}
 .Brevived{background:var(--rev)}.Bdraft{background:#b7791f}
 .card.s-revived{border-color:var(--rev);border-width:2px}
@@ -38,7 +40,8 @@ color:#fff;margin-right:4px;vertical-align:2px}.REVIVED{background:var(--rev)}.N
 @media (prefers-color-scheme:dark){.warn{background:#3b3216;color:#f1d58a}}
 #extra{padding:0 14px 30px}#extra h2{font-size:16px;margin:18px 0 8px}
 #extra .box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
-#extra .box a{display:block;font-size:12px;word-break:break-all}
+#extra .box a{font-size:12px;word-break:break-all}
+#extra .fh-revived{border-color:var(--rev);border-width:2px}
 #extra .rp{font-size:13px;margin:4px 0}
 a{color:var(--acc)}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:auto;padding-top:6px}
@@ -68,6 +71,10 @@ box-shadow:0 8px 30px rgba(0,0,0,.45);background:#111;max-width:min(640px,60vw);
 <script>
 let DATA = {cards: [], counts: {tezfiles: 0, keep2share: 0}, generated: '', maxnum: null, tez: [], k2s: [], replacements: []};
 let JR = [];          // журнал скарг зі сховища
+let REV = {};         // посилання, відкриті вручну з прихованих дописів: {допис: [посилання]}
+/* посилання картки: для прихованого допису — відкриті вручну */
+const effLinks = c => c.hidden ? (REV[c.post] || []) : c.links;
+const markKeys = c => effLinks(c).length ? effLinks(c) : [c.post];
 let LOADED = false;
 const LS = k => { try { return localStorage.getItem(k); } catch(e){ return null; } };
 const SS = (k,v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k,v); } catch(e){} };
@@ -78,7 +85,7 @@ hide.addEventListener('change', () => { SS('queue_hide', hide.checked ? '1' : '0
 
 function dbLink(c){
   const p = new URLSearchParams();
-  p.set('title', c.title); p.set('forum', c.post); p.set('wayshare', c.links.join('\n'));
+  p.set('title', c.title); p.set('forum', c.post); p.set('wayshare', effLinks(c).join('\n'));
   return 'base.html#' + p.toString();
 }
 function el(tag, attrs, ...kids){
@@ -121,21 +128,22 @@ function linkState(c, l, J, D){
   if (D.has(l)) return {s: 'draft'};
   return {s: 'none'};
 }
-const RANK = {revived: 0, none: 1, draft: 2, sent: 3};
-const CARD_LABEL = {revived: 'ОЖИЛО ПІСЛЯ СКАРГИ', draft: 'У ЧЕРНЕТЦІ СКАРГИ'};
+const RANK = {revived: 0, hidden: 1, none: 1, draft: 2, sent: 3};
+const CARD_LABEL = {revived: 'ОЖИЛО ПІСЛЯ СКАРГИ', draft: 'У ЧЕРНЕТЦІ СКАРГИ', hidden: 'ПОСИЛАННЯ ПРИХОВАНЕ'};
 
 function draw(){
   const J = journal(), D = draftSet();
   const list = document.getElementById('list'); list.innerHTML = '';
   const rows = DATA.cards.map(c => {
-    const ls = c.links.map(l => ({l, ...linkState(c, l, J, D)}));
-    const st = ls.reduce((a, x) => RANK[x.s] < RANK[a] ? x.s : a, 'sent');
-    const manual = JR.some(j => j.manual && (j.pairs || []).length && j.pairs.every(p => c.links.includes(p.infr)) && c.links.every(l => j.pairs.some(p => p.infr === l)));
+    const L = effLinks(c), K = markKeys(c);
+    const ls = L.map(l => ({l, ...linkState(c, l, J, D)}));
+    const st = c.hidden && !L.length ? 'hidden' : ls.reduce((a, x) => RANK[x.s] < RANK[a] ? x.s : a, 'sent');
+    const manual = JR.some(j => j.manual && (j.pairs || []).length && j.pairs.every(p => K.includes(p.infr)) && K.every(l => j.pairs.some(p => p.infr === l)));
     return {c, ls, st, done: st === 'sent' || manual, manual};
   });
   rows.sort((a, b) => (a.done - b.done) || (RANK[a.st] - RANK[b.st]) ||
     ((b.c.flags.length > 0) - (a.c.flags.length > 0)) || a.c.title.localeCompare(b.c.title));
-  const cnt = {revived: 0, none: 0, draft: 0, sent: 0, done: 0};
+  const cnt = {revived: 0, hidden: 0, none: 0, draft: 0, sent: 0, done: 0};
   let shown = 0;
   for (const r of rows){
     cnt[r.st]++; if (r.done) cnt.done++;
@@ -169,6 +177,7 @@ function draw(){
           CARD_LABEL[r.st] ? el('span', {class: 'badge B' + r.st}, CARD_LABEL[r.st]) : null,
           c.flags.map(f => el('span', {class: 'badge ' + f}, f === 'REVIVED' ? 'ОЖИЛО' : 'НОВЕ')), c.title),
         el('div', {class: 'mut'}, c.site + ' · ', el('a', {href: c.post, target: '_blank', rel: 'noopener noreferrer'}, 'відкрити допис')),
+        c.hidden ? hiddenBox(c) : null,
         el('div', {class: 'links'}, r.ls.map(linkLine)),
         c.also.length ? el('div', {class: 'mut'}, 'також тут: ', c.also.flatMap((u, i) => [i ? ', ' : '',
           el('a', {href: u, target: '_blank', rel: 'noopener noreferrer'}, new URL(u).hostname)])) : null,
@@ -178,7 +187,7 @@ function draw(){
   }
   const m = DATA.maxnum;
   document.getElementById('sum').textContent =
-    `${DATA.cards.length} дописів · без скарги ${cnt.none} · ожили після скарги ${cnt.revived} · ` +
+    `${DATA.cards.length} дописів · без скарги ${cnt.none} · приховані ${cnt.hidden} · ожили після скарги ${cnt.revived} · ` +
     `у чернетці ${cnt.draft} · скарга подана ${cnt.sent}` +
     ` · tezfiles: ${DATA.counts.tezfiles}, keep2share: ${DATA.counts.keep2share} · дані: ${DATA.generated || '—'}`;
   drawExtra();
@@ -190,16 +199,85 @@ function draw(){
   if (!shown) list.append(el('p', {class: 'mut'}, LOADED ? 'Нічого не лишилось — усе оброблено.' : 'Завантаження…'));
 }
 
+/* ---- допис із прихованим посиланням ---- */
+const ST_UA = {ALIVE: 'живий', DELETED: 'видалений', UNKNOWN: 'невідомо'};
+function hiddenBox(c){
+  const rev = REV[c.post] || [];
+  const inp = el('input', {type: 'text', placeholder: 'встав посилання, відкрите на сайті', style: 'min-width:0;flex:1;font-size:13px'});
+  const btn = el('button', {class: 'btn', onclick: async () => {
+    const urls = (inp.value.match(/https?:\/\/[^\s"'<>]+/g) || []);
+    if (!urls.length){ inp.focus(); return; }
+    btn.disabled = true; btn.textContent = 'Зберігаю…';
+    try { await saveRevealed(c.post, urls, []); } catch(e){ alert('Не вдалося зберегти: ' + e.message); }
+    await load();
+  }}, 'Зберегти');
+  return el('div', {class: 'hid'},
+    el('div', {class: 'mut'}, 'Файл: ', el('b', {}, c.fname || '?'),
+      ' · посилання відкривається на сайті кнопкою «Show Player and Link» після перевірки'),
+    (c.known || []).length ? el('div', {class: 'kn'}, 'Цей файл уже відомий: ',
+      c.known.slice(0, 4).map(k => el('div', {class: 'st ' + (k.status === 'ALIVE' ? 'none' : 'sent')},
+        el('a', {href: k.link, target: '_blank', rel: 'noopener noreferrer', style: 'display:inline'}, k.host + ' ' + k.link.split('/').pop().replace(/\.html$/, '')),
+        ' — ' + (ST_UA[k.status] || '?')))) : null,
+    rev.length ? el('div', {class: 'mut'}, 'Додано вручну (повна перевірка підтвердить статус): ',
+      rev.map(l => el('div', {}, el('a', {href: l, target: '_blank', rel: 'noopener noreferrer', style: 'display:inline;word-break:break-all'}, l), ' ',
+        el('button', {class: 'btn', style: 'padding:0 6px;font-size:12px', title: 'Прибрати', onclick: async () => { await saveRevealed(c.post, [], [l]); await load(); }}, '✕')))) : null,
+    el('div', {class: 'row', style: 'padding-top:4px'}, inp, btn));
+}
+async function saveRevealed(post, add, remove){
+  await GH.update('revealed.json', t => {
+    const d = t ? JSON.parse(t) : {};
+    const cur = (d[post] || []).filter(l => !remove.includes(l));
+    for (const u of add) if (!cur.includes(u)) cur.push(u);
+    if (cur.length) d[post] = cur; else delete d[post];
+    return JSON.stringify(d, null, 1);
+  }, 'revealed link');
+}
+
 /* ---- tezfiles / keep2share і заміщення ---- */
 function drawExtra(){
   const x = document.getElementById('extra'); x.innerHTML = '';
+  /* tezfiles / keep2share: скарги подаються через їхні форми; тут — три списки і позначка «скаргу подано» */
+  const J = journal(), LD = DATA.fh_ld || {};
+  const fhState = l => {
+    const last = J[l] || 0, ld = LD[l] || 0;
+    if (ld && (!last || ld > last)) return 'revived';   // видаляли (найімовірніше, після скарги), а він знову живий
+    if (last) return 'sent';                              // скаргу подано, чекаємо видалення
+    return 'new';
+  };
+  const copyBtn = (arr, label) => el('button', {class: 'btn', onclick: async e => {
+    try { await navigator.clipboard.writeText(arr.join('\n')); e.target.textContent = 'Скопійовано'; }
+    catch(_){ e.target.textContent = 'Не вдалося'; } }}, label || 'Скопіювати');
+  const markBtn = (host, arr) => el('button', {class: 'btn primary', onclick: async e => {
+    if (!confirm(`Позначити, що скаргу на ці ${arr.length} посилань ${host} подано?`)) return;
+    e.target.disabled = true; e.target.textContent = 'Зберігаю…';
+    try {
+      await GH.update('journal.json', t => {
+        const d = t ? JSON.parse(t) : {complaints: []};
+        (d.complaints = d.complaints || []).push({ts: Date.now(), manual: true, host, pairs: arr.map(infr => ({infr, title: host}))});
+        return JSON.stringify(d);
+      }, 'complaint ' + host);
+    } catch(err){ alert('Не вдалося зберегти: ' + err.message); }
+    await load();
+  }}, 'Скаргу на ці подано');
   const listBox = (name, arr) => {
     if (!arr || !arr.length) return;
+    const groups = {revived: [], new: [], sent: []};
+    for (const l of arr) groups[fhState(l)].push(l);
+    const block = (key, title, hint, withMark) => {
+      const g = groups[key];
+      if (!g.length) return null;
+      return el('div', {class: 'box fh-' + key, style: 'margin-bottom:10px'},
+        el('div', {style: 'font-weight:600;margin-bottom:2px'}, `${title}: ${g.length}`),
+        el('div', {class: 'mut', style: 'margin-bottom:6px'}, hint),
+        el('div', {class: 'row', style: 'margin:0 0 8px;padding:0'}, copyBtn(g), withMark ? markBtn(name, g) : null),
+        g.map(l => el('div', {}, el('a', {href: l, target: '_blank', rel: 'noopener noreferrer'}, l),
+          key === 'sent' ? el('span', {class: 'mut'}, ` — скарга ${fmt(J[l])}`) :
+          key === 'revived' && LD[l] ? el('span', {class: 'mut'}, ` — видаляли ${fmt(LD[l])}`) : null)));
+    };
     x.append(el('h2', {}, `${name}: живих ${arr.length}`),
-      el('div', {class: 'box'},
-        el('div', {class: 'row', style: 'margin:0 0 8px;padding:0'},
-          el('button', {class: 'btn', onclick: async e => { try { await navigator.clipboard.writeText(arr.join('\n')); e.target.textContent = 'Скопійовано'; } catch(_){ e.target.textContent = 'Не вдалося'; } }}, 'Скопіювати всі')),
-        arr.map(l => el('a', {href: l, target: '_blank', rel: 'noopener noreferrer'}, l))));
+      block('revived', 'Ожили після скарги', 'Файл уже видаляли, а він знову живий — потрібна повторна скарга.', true),
+      block('new', 'Нові — скарг ще не було', 'Скопіюйте, подайте скаргу через форму ' + name + ', потім натисніть «Скаргу на ці подано».', true),
+      block('sent', 'Скаргу подано — чекаємо видалення', 'Зникнуть звідси, щойно файли видалять.', false));
   };
   listBox('tezfiles', DATA.tez); listBox('keep2share', DATA.k2s);
   const rp = (DATA.replacements || []).slice(-30).reverse();
@@ -214,7 +292,8 @@ function drawExtra(){
 async function load(manual){
   const w = document.getElementById('warn');
   try {
-    const [q, j] = await Promise.all([GH.get('queue.json'), GH.get('journal.json')]);
+    const [q, j, rv] = await Promise.all([GH.get('queue.json'), GH.get('journal.json'), GH.get('revealed.json')]);
+    REV = rv ? JSON.parse(rv.text) : {};
     if (q) DATA = Object.assign(DATA, JSON.parse(q.text));
     JR = j ? (JSON.parse(j.text).complaints || []) : [];
     LOADED = true;
@@ -234,9 +313,10 @@ async function setManual(c, on, cb){
   try {
     await GH.update('journal.json', t => {
       const d = t ? JSON.parse(t) : {complaints: []};
-      const same = j => j.manual && (j.pairs || []).length && j.pairs.every(p => c.links.includes(p.infr));
+      const K = markKeys(c);
+      const same = j => j.manual && (j.pairs || []).length && j.pairs.every(p => K.includes(p.infr));
       d.complaints = (d.complaints || []).filter(j => !same(j));
-      if (on) d.complaints.push({ts: Date.now(), manual: true, forum: c.post, pairs: c.links.map(infr => ({infr, forum: c.post}))});
+      if (on) d.complaints.push({ts: Date.now(), manual: true, forum: c.post, pairs: K.map(infr => ({infr, forum: c.post}))});
       return JSON.stringify(d);
     }, on ? 'manual mark' : 'manual unmark');
   } catch(e){ alert('Не вдалося зберегти позначку: ' + e.message); }
