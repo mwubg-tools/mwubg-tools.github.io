@@ -325,10 +325,10 @@ function drawExtra(){
           key === 'revived' && LD[l] ? el('span', {class: 'mut'}, ` — видаляли ${fmt(LD[l])}`) :
           UNCHECKED.has(l) ? el('span', {class: 'mut'}, ' — додано вручну, ще не перевірено') : null)));
     };
-    x.append(el('h2', {}, `${name}: живих ${arr.length}`),
+    x.append(...[el('h2', {}, `${name}: живих ${arr.length}`),
       block('revived', 'Ожили після скарги', 'Файл уже видаляли, а він знову живий — потрібна повторна скарга.', true),
       block('new', 'Нові — скарг ще не було', 'Скопіюйте, подайте скаргу через форму ' + name + ', потім натисніть «Скаргу на ці подано».', true),
-      block('sent', 'Скаргу подано — чекаємо видалення', 'Зникнуть звідси, щойно файли видалять.', false));
+      block('sent', 'Скаргу подано — чекаємо видалення', 'Зникнуть звідси, щойно файли видалять.', false)].filter(Boolean));
   };
   const manualOf = host => [...new Set(Object.values(REV).flat())].filter(l =>
     (host === 'tezfiles' ? /(^|\.)(tezfiles|tesfiles)\.com$/i : /(^|\.)(keep2share\.(cc|com)|k2s\.cc)$/i).test(new URL(l).hostname));
