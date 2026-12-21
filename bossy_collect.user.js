@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bossy: збір прихованих посилань
 // @namespace    mwubg-tools
-// @version      1.2
+// @version      1.3
 // @description  Конвеєр: відкриває приховані дописи з черги по одному; після того як ви самі натиснете «Show Player and Link» і пройдете перевірку, записує посилання в сховище і переходить до наступного.
 // @match        https://femdomhd.org/*
 // @match        https://femdom.zone/*
@@ -10,6 +10,10 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
+// @grant        GM_openInTab
+// @grant        GM_addValueChangeListener
+// @grant        GM_listValues
+// @grant        window.close
 // @connect      api.github.com
 // @run-at       document-idle
 // @noframes
@@ -53,7 +57,7 @@
     return {text: raw.responseText, sha: j.sha};
   }
   async function updateFile(path, mutate, message) {
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 12; i++) {   // кілька вкладок можуть зберігати одночасно — тоді повтор
       const cur = await getFile(path);
       const next = mutate(cur ? cur.text : null);
       const body = {message, content: b64enc(next)};
@@ -61,7 +65,7 @@
       const r = await api('PUT', path, body);
       if (r.status === 200 || r.status === 201) return;
       if (r.status !== 409 && r.status !== 422) throw new Error(`запис ${path}: ${r.status}`);
-      await new Promise(res => setTimeout(res, 500 + Math.random() * 800));
+      await new Promise(res => setTimeout(res, 500 + Math.random() * 2000));
     }
     throw new Error('не вдалося записати: забагато одночасних змін');
   }
@@ -133,9 +137,118 @@
              ' Нові дописи потрапляють у чергу після перевірки монітором; поки що відкривайте їх самі — посилання збережеться.'));
         return;
       }
+      if (settings().on) { startBatch(list); return; }
       setRun({list, idx: 0, saved: 0, skipped: 0, changed: 0, mode, started: Date.now()});
       go();
     } catch (e) { say('Помилка: ' + e.message); }
+  }
+
+  /* ---------------- пакет вкладок ----------------
+     Контрольна вкладка відкриває по N дописів у фонових вкладках з паузою між ними.
+     Кожна вкладка сама чекає на посилання після вашої перевірки, зберігає його і закривається. */
+  const settings = () => Object.assign({on: false, size: 8, gap: 4}, GM_getValue('batchcfg', {}));
+  const resKey = post => 'bres:' + norm(post);
+  const batch = () => GM_getValue('batch', null);
+  const setBatch = b => b ? GM_setValue('batch', b) : GM_deleteValue('batch');
+  const handles = {};
+  function clearResults() { for (const k of GM_listValues()) if (k.startsWith('bres:')) GM_deleteValue(k); }
+  function startBatch(list) {
+    clearResults();
+    setBatch({list, next: 0, opened: [], saved: 0, changed: 0, started: Date.now()});
+    openNextPack();
+  }
+  async function openNextPack() {
+    const b = batch(); if (!b) return;
+    const {size, gap} = settings();
+    const pack = b.list.slice(b.next, b.next + size);
+    if (!pack.length) { finishBatch(); return; }
+    b.next += pack.length; b.opened = b.opened.concat(pack.map(x => x.post)); setBatch(b);
+    btns.innerHTML = ''; button('Зупинити пакет', stopBatch);
+    for (let i = 0; i < pack.length; i++) {
+      if (!batch()) return;
+      say(`Відкриваю вкладку ${i + 1} з ${pack.length}…` + batchLine());
+      handles[norm(pack[i].post)] = GM_openInTab(pack[i].post, {active: false, insert: true});
+      if (i < pack.length - 1) await new Promise(r => setTimeout(r, (gap * (0.75 + Math.random() * 0.5)) * 1000));
+    }
+    showBatch();
+  }
+  function batchLine() {
+    const b = batch(); if (!b) return '';
+    const res = b.opened.map(p => GM_getValue(resKey(p), null));
+    const saved = res.filter(r => r && r.ok).length, changed = res.filter(r => r && r.isNew).length;
+    return `\nУсього в списку: ${b.list.length} · відкрито: ${b.opened.length} · збережено: ${saved}` +
+           ` (нових посилань: ${changed}) · чекають: ${b.opened.length - saved}`;
+  }
+  function showBatch() {
+    const b = batch(); if (!b) return;
+    const left = b.list.length - b.next;
+    say('Пакет вкладок. У кожній натисніть «Show Player and Link» — далі не чекайте, переходьте до наступної. ' +
+        'Вкладки з посиланням закриються самі; ті, де попросить галочку, лишаться відкритими.' + batchLine());
+    btns.innerHTML = '';
+    if (left > 0) button(`Наступні ${Math.min(settings().size, left)}`, openNextPack, true);
+    else button('Завершити', finishBatch, true);
+    button('Зупинити пакет', stopBatch);
+  }
+  function finishBatch() {
+    const t = batchLine(); setBatch(null); clearResults();
+    say('Пакет завершено.' + t + '\nОновіть чергу — посилання вже там.'); panelButtons();
+  }
+  function stopBatch() {
+    for (const h of Object.values(handles)) try { h.close(); } catch (e) {}
+    setBatch(null); clearResults(); say('Пакет зупинено.'); panelButtons();
+  }
+  // вкладка з пакета: чекає на посилання, зберігає, закривається
+  function batchItem() {
+    const b = batch(); if (!b) return null;
+    const me = thisPost(), here = norm(location.href.split('?')[0]);
+    if (!b.opened.some(p => norm(p) === me || norm(p) === here)) return null;
+    const it = b.list.find(x => norm(x.post) === me || norm(x.post) === here);
+    const r = it && GM_getValue(resKey(it.post), null);
+    return it && !(r && r.ok) ? it : null;
+  }
+  function watchBatchTab(item) {
+    say(`Пакет · файл ${item.num != null ? item.num : '?'}.\nНатисніть «Show Player and Link» і переходьте до наступної вкладки — ця збереже посилання й закриється сама.`);
+    btns.innerHTML = ''; button('Пропустити (закрити)', () => window.close());
+    const btn = document.querySelector('.tzl-reveal, .tzl-slot button');
+    if (btn) { btn.scrollIntoView({block: 'center'}); btn.style.outline = '4px solid #ff9800'; btn.style.outlineOffset = '4px';
+               btn.style.fontSize = '20px'; btn.style.padding = '14px 22px'; }
+    let done = false;
+    const check = async () => {
+      if (done) return;
+      const links = findLinks(); if (!links.length) return;
+      done = true; obs.disconnect(); clearInterval(timer);
+      say('Знайдено: ' + links.join(' ') + '\nЗберігаю…');
+      try {
+        const nums = new Set(links.map(fileNum).filter(n => n != null));
+        const posts = new Set(item.all || [item.post]);
+        if (item.num != null && nums.size && !nums.has(item.num)) { posts.clear(); posts.add(item.post); }
+        await saveLinks([...posts], links, item.post);
+        const isNew = links.some(l => !(item.known || []).includes(l));
+        GM_setValue(resKey(item.post), {ok: true, isNew, links, ts: Date.now()});
+        say('Збережено ✓ Закриваю вкладку…');
+        setTimeout(() => window.close(), 600);
+      } catch (e) {
+        done = false; say('Не вдалося зберегти: ' + e.message + '\nСпробую ще раз через 5 с.'); setTimeout(check, 5000);
+      }
+    };
+    const obs = new MutationObserver(check);
+    obs.observe(document.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['href', 'data-url', 'src']});
+    const timer = setInterval(check, 1000);
+    check();
+  }
+  function settingsRow() {
+    const st = settings();
+    const row = document.createElement('div');
+    row.style.cssText = 'margin-top:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:#ccc';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = st.on;
+    const num = (v, min, max) => { const i = document.createElement('input'); i.type = 'number'; i.value = v; i.min = min; i.max = max;
+      i.style.cssText = 'width:46px;font:inherit;background:#333;color:#fff;border:1px solid #555;border-radius:4px;padding:1px 4px'; return i; };
+    const sz = num(st.size, 1, 20), gp = num(st.gap, 2, 30);
+    const save = () => GM_setValue('batchcfg', {on: cb.checked, size: Math.max(1, Math.min(20, +sz.value || 8)), gap: Math.max(2, Math.min(30, +gp.value || 4))});
+    cb.onchange = sz.onchange = gp.onchange = save;
+    const lab = t => { const s = document.createElement('span'); s.textContent = t; return s; };
+    row.append(cb, lab('пакетом по'), sz, lab('вкладок, пауза ~'), gp, lab('с'));
+    return row;
   }
   /* Пробне відкриття: один випадковий закритий допис, де всі відомі посилання видалені.
      Якщо посилання там уже нове — пірат перезаливає, і варто відкрити решту. */
@@ -190,12 +303,14 @@
   }
   function panelButtons() {
     btns.innerHTML = '';
+    if (batch()) { showBatch(); return; }
     const r = run();
     if (!r) {
       button('Почати збір', () => startRun('todo'), true);
       button('Пробне відкриття', startProbe);
       button('Усі закриті з видаленими', () => startRun('dead'));
       if (cfg()) button('Змінити ключ', () => { GM_deleteValue('gh'); say('Ключ видалено з юзерскрипта.'); panelButtons(); });
+      btns.append(settingsRow());
       return;
     }
     if (onCurrent()) button('Пропустити', () => { const x = run(); x.skipped++; setRun(x); next(); });
@@ -315,7 +430,18 @@
   }
 
   ui();
+  const bi = batchItem();
+  if (bi) { watchBatchTab(bi); return; }
   panelButtons();
+  // контрольна вкладка: оновлює лічильники і закриває вкладки, які вже зберегли посилання
+  setInterval(() => {
+    const b = batch(); if (!b) return;
+    for (const p of b.opened) {
+      const k = norm(p), r = GM_getValue(resKey(p), null);
+      if (r && r.ok && handles[k] && !handles[k].closed) try { handles[k].close(); } catch (e) {}
+    }
+    if (msg.textContent.includes('Усього в списку')) say(msg.textContent.split('\nУсього')[0] + batchLine());
+  }, 2000);
   const r = run();
   if (r && onCurrent()) watch();
   else if (r) say(`Збір на паузі: ${r.idx + 1} з ${r.list.length}. Ця сторінка не з черги.`);
