@@ -333,14 +333,16 @@ function drawExtra(){
   const manualOf = host => [...new Set(Object.values(REV).flat())].filter(l =>
     (host === 'tezfiles' ? /(^|\.)(tezfiles|tesfiles)\.com$/i : /(^|\.)(keep2share\.(cc|com)|k2s\.cc)$/i).test(new URL(l).hostname));
   UNCHECKED = new Set();
+  const DEAD = new Set(DATA.dead || []);
   const withManual = (host, arr) => { const out = (arr || []).slice();
-    for (const l of manualOf(host)) if (!out.includes(l)){ out.push(l); UNCHECKED.add(l); } return out; };
+    for (const l of manualOf(host)) if (!out.includes(l) && !DEAD.has(l)){ out.push(l); UNCHECKED.add(l); } return out; };
   listBox('tezfiles', withManual('tezfiles', DATA.tez)); listBox('keep2share', withManual('keep2share', DATA.k2s));
   const rp = (DATA.replacements || []).slice(-30).reverse();
   if (rp.length){
     x.append(el('h2', {}, 'Останні заміщення (нове посилання замість видаленого)'),
       el('div', {class: 'box'}, rp.map(r => el('div', {class: 'rp'}, `${r.date} · ${r.old_host} ${r.old.split('/').pop().replace(/\.html$/, '')} → ${r.new_host} `,
-        el('a', {href: r.new, target: '_blank', rel: 'noopener noreferrer', style: 'display:inline'}, r.new), ` · за ${r.how === 'допис' ? 'дописом' : 'номером файлу'}`))));
+        el('a', {href: r.new, target: '_blank', rel: 'noopener noreferrer', style: 'display:inline'}, r.new), ` · за ${r.how === 'допис' ? 'дописом' : 'номером файлу'}`,
+        DEAD.has(r.new) ? el('span', {class: 'mut'}, ' · вже видалено') : null))));
   }
 }
 
