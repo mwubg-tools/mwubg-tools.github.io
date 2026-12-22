@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bossy: збір прихованих посилань
 // @namespace    mwubg-tools
-// @version      1.4
+// @version      1.5
 // @description  Конвеєр: відкриває приховані дописи з черги по одному; після того як ви самі натиснете «Show Player and Link» і пройдете перевірку, записує посилання в сховище і переходить до наступного.
 // @match        https://femdomhd.org/*
 // @match        https://femdom.zone/*
@@ -104,9 +104,15 @@
     const deadHidden = hp.filter(h => (rev[h.post] || []).length && rev[h.post].every(l => dead.has(l)));
     return {Q, rev, tzr, dead, hp, cards, byNum, deadHidden, refOf};
   }
+  // порядок сайтів у черзі: спершу всі дописи одного сайту, потім наступного (у кожного своє розміщення кнопки)
+  const SITE_ORDER = ['femdomhd.org', 'femdom.zone', 'bestfemaledomination.com'];
+  const siteRank = u => { const h = (() => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } })();
+    const i = SITE_ORDER.indexOf(h); return i < 0 ? SITE_ORDER.length : i; };
   function makeList(items, D) {
     const list = [], seen = new Set();
-    for (const c of items.slice().sort((a, b) => (b.num || 0) - (a.num || 0))) {
+    // для кожного файлу береться допис на «першому» сайті, далі — за сайтом, у межах сайту від найбільшого номера
+    const sorted = items.slice().sort((a, b) => siteRank(a.post) - siteRank(b.post) || (b.num || 0) - (a.num || 0));
+    for (const c of sorted) {
       const key = c.num != null ? 'n' + c.num : c.post;
       if (seen.has(key)) continue;        // той самий файл на іншому сайті / в іншому дописі — один раз
       seen.add(key);
@@ -114,7 +120,39 @@
                  known: D.rev[c.post] || [], kref: D.tzr[c.post] || c.known || '',
                  refs: Object.fromEntries((c.num != null ? D.byNum[c.num] : [c.post]).map(p => [p, D.refOf[p] || ''])) });
     }
-    return list;
+    return list.sort((a, b) => siteRank(a.post) - siteRank(b.post) || (b.num || 0) - (a.num || 0));
+  }
+
+  /* ---------------- вигляд допису: без картинок, кнопка по центру ---------------- */
+  function hideImages() {
+    if (document.getElementById('bossy-noimg')) return;
+    const st = document.createElement('style'); st.id = 'bossy-noimg';
+    // картинки й рекламні вікна, які довантажуються і зсувають сторінку; перевірку Cloudflare не чіпаємо
+    st.textContent = 'img,picture,video,svg image{display:none!important}' +
+      'iframe:not([src*="challenges.cloudflare.com"]){display:none!important}';
+    (document.head || document.documentElement).append(st);
+  }
+  function revealBtn() { return document.querySelector('.tzl-reveal, .tzl-slot button'); }
+  function markButton(btn) {
+    btn.style.outline = '4px solid #ff9800'; btn.style.outlineOffset = '4px';
+    btn.style.fontSize = '20px'; btn.style.padding = '14px 22px';
+  }
+  // тримати кнопку по центру екрана, доки сторінка довантажується; перестає, щойно ви натиснете мишею
+  function keepCentered(btn) {
+    let stopped = false; const t0 = Date.now();
+    const stop = () => { stopped = true; };
+    document.addEventListener('mousedown', stop, {capture: true, once: true});
+    const tick = () => {
+      if (stopped || Date.now() - t0 > 10000 || !btn.isConnected) return;
+      const r = btn.getBoundingClientRect(), mid = (r.top + r.bottom) / 2;
+      if (r.height && Math.abs(mid - innerHeight / 2) > 40) btn.scrollIntoView({block: 'center'});
+      setTimeout(tick, 250);
+    };
+    btn.scrollIntoView({block: 'center'}); tick();
+  }
+  function prepButton() {
+    const btn = revealBtn(); if (!btn) return null;
+    markButton(btn); keepCentered(btn); return btn;
   }
 
   /* ---------------- стан конвеєра ---------------- */
@@ -145,7 +183,8 @@
              ' Нові дописи потрапляють у чергу після перевірки монітором; поки що відкривайте їх самі — посилання збережеться.'));
         return;
       }
-      if (settings().on) { startBatch(list); return; }
+      if (settings().mode === 'batch') { startBatch(list); return; }
+      if (settings().mode === 'relay') { startRelay(list); return; }
       setRun({list, idx: 0, saved: 0, skipped: 0, changed: 0, mode, started: Date.now()});
       go();
     } catch (e) { say('Помилка: ' + e.message); }
@@ -154,7 +193,8 @@
   /* ---------------- пакет вкладок ----------------
      Контрольна вкладка відкриває по N дописів у фонових вкладках з паузою між ними.
      Кожна вкладка сама чекає на посилання після вашої перевірки, зберігає його і закривається. */
-  const settings = () => Object.assign({on: false, size: 8, gap: 4}, GM_getValue('batchcfg', {}));
+  const settings = () => { const s = Object.assign({on: false, size: 8, gap: 4, noimg: true}, GM_getValue('batchcfg', {}));
+    if (!s.mode) s.mode = s.on ? 'batch' : 'one'; return s; };
   const resKey = post => 'bres:' + norm(post);
   const batch = () => GM_getValue('batch', null);
   const setBatch = b => b ? GM_setValue('batch', b) : GM_deleteValue('batch');
@@ -190,6 +230,14 @@
   function showBatch() {
     const b = batch(); if (!b) return;
     const left = b.list.length - b.next;
+    if (b.kind === 'relay') {
+      say('Естафета. У кожній новій вкладці натисніть «Show Player and Link» — наступний допис відкриється сам. ' +
+          'Вкладки з посиланням закриються самі; де треба галочка — лишаться з позначкою «☑ ГАЛОЧКА» (Ctrl+Tab).' + batchLine());
+      btns.innerHTML = '';
+      button('Завершити', finishBatch, left <= 0);
+      button('Зупинити естафету', stopBatch);
+      return;
+    }
     say('Пакет вкладок. У кожній натисніть «Show Player and Link» — далі не чекайте, переходьте до наступної. ' +
         'Вкладки з посиланням закриються самі; ті, де попросить галочку, лишаться відкритими.' + batchLine());
     btns.innerHTML = '';
@@ -215,11 +263,24 @@
     return it && !(r && r.ok) ? it : null;
   }
   function watchBatchTab(item) {
-    say(`Пакет · файл ${item.num != null ? item.num : '?'}.\nНатисніть «Show Player and Link» і переходьте до наступної вкладки — ця збереже посилання й закриється сама.`);
-    btns.innerHTML = ''; button('Пропустити (закрити)', () => window.close());
-    const btn = document.querySelector('.tzl-reveal, .tzl-slot button');
-    if (btn) { btn.scrollIntoView({block: 'center'}); btn.style.outline = '4px solid #ff9800'; btn.style.outlineOffset = '4px';
-               btn.style.fontSize = '20px'; btn.style.padding = '14px 22px'; }
+    const relay = (batch() || {}).kind === 'relay';
+    const b0 = batch() || {list: []};
+    const pos = b0.list.findIndex(x => x.post === item.post) + 1;
+    say((relay ? `Естафета · ${pos} з ${b0.list.length}` : 'Пакет') + ` · файл ${item.num != null ? item.num : '?'}.\n` +
+        (relay ? 'Натисніть «Show Player and Link» — наступний допис відкриється сам, ця вкладка збереже посилання й закриється.'
+               : 'Натисніть «Show Player and Link» і переходьте до наступної вкладки — ця збереже посилання й закриється сама.'));
+    btns.innerHTML = ''; button('Пропустити (закрити)', () => { if (relay) relayNext(); window.close(); });
+    prepButton();
+    const title0 = document.title;
+    let clicked = false;
+    // ваше натискання на кнопку сайту: у естафеті — відкрити наступний; через 8 с без посилання — позначити «галочка»
+    document.addEventListener('click', e => {
+      if (clicked || !e.isTrusted || !e.target.closest || !e.target.closest('.tzl-reveal, .tzl-slot')) return;
+      clicked = true;
+      if (relay) relayNext();
+      setTimeout(() => { if (!done) { document.title = '☑ ГАЛОЧКА · ' + title0;
+        say('Посилання ще немає — мабуть, треба поставити галочку перевірки. Після неї вкладка закриється сама.'); } }, 8000);
+    }, true);
     let done = false;
     const check = async () => {
       if (done) return;
@@ -246,17 +307,51 @@
   }
   function settingsRow() {
     const st = settings();
-    const row = document.createElement('div');
-    row.style.cssText = 'margin-top:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:#ccc';
-    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = st.on;
+    const wrap = document.createElement('div');
+    const rowCss = 'margin-top:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;color:#eee';
+    const ctl = 'font:inherit;background:#333;color:#fff;border:1px solid #ff9800;border-radius:4px;padding:2px 4px';
     const num = (v, min, max) => { const i = document.createElement('input'); i.type = 'number'; i.value = v; i.min = min; i.max = max;
-      i.style.cssText = 'width:46px;font:inherit;background:#333;color:#fff;border:1px solid #555;border-radius:4px;padding:1px 4px'; return i; };
-    const sz = num(st.size, 1, 20), gp = num(st.gap, 2, 30);
-    const save = () => GM_setValue('batchcfg', {on: cb.checked, size: Math.max(1, Math.min(20, +sz.value || 8)), gap: Math.max(2, Math.min(30, +gp.value || 4))});
-    cb.onchange = sz.onchange = gp.onchange = save;
+      i.style.cssText = 'width:46px;' + ctl; return i; };
     const lab = t => { const s = document.createElement('span'); s.textContent = t; return s; };
-    row.append(cb, lab('пакетом по'), sz, lab('вкладок, пауза ~'), gp, lab('с'));
-    return row;
+    const mode = document.createElement('select'); mode.style.cssText = ctl;
+    for (const [v, t] of [['relay', 'естафета'], ['batch', 'пакет вкладок'], ['one', 'по одному в цій вкладці']]) {
+      const o = document.createElement('option'); o.value = v; o.textContent = t; o.selected = st.mode === v; mode.append(o); }
+    const sz = num(st.size, 1, 20), gp = num(st.gap, 2, 30);
+    const ni = document.createElement('input'); ni.type = 'checkbox'; ni.checked = st.noimg !== false;
+    ni.style.cssText = 'width:18px;height:18px;accent-color:#ff9800';
+    const r1 = document.createElement('div'); r1.style.cssText = rowCss;
+    const r2 = document.createElement('div'); r2.style.cssText = rowCss;
+    const szBox = document.createElement('span'); szBox.style.cssText = 'display:inline-flex;gap:6px;align-items:center';
+    szBox.append(lab('по'), sz, lab('вкладок'));
+    const upd = () => { szBox.style.display = mode.value === 'batch' ? 'inline-flex' : 'none'; };
+    const save = () => { GM_setValue('batchcfg', {mode: mode.value, size: Math.max(1, Math.min(20, +sz.value || 8)),
+      gap: Math.max(2, Math.min(30, +gp.value || 4)), noimg: ni.checked}); upd(); };
+    mode.onchange = sz.onchange = gp.onchange = ni.onchange = save;
+    r1.append(lab('Режим:'), mode, szBox, lab('пауза ~'), gp, lab('с'));
+    r2.append(ni, lab('ховати картинки на дописах (кнопка не зсувається)'));
+    upd(); wrap.append(r1, r2); return wrap;
+  }
+
+  /* ---------------- естафета ----------------
+     Ви натискаєте кнопку на сайті — юзерскрипт сам відкриває наступний допис у новій вкладці й переходить туди;
+     попередня вкладка у фоні чекає на посилання, зберігає його і закривається. Ті, де треба галочка, лишаються. */
+  function startRelay(list) {
+    clearResults();
+    setBatch({kind: 'relay', list, next: 1, opened: [list[0].post], saved: 0, changed: 0, last: Date.now(), started: Date.now()});
+    handles[norm(list[0].post)] = GM_openInTab(list[0].post, {active: true, insert: true});
+    showBatch();
+  }
+  function relayNext() {
+    const b = batch(); if (!b || b.kind !== 'relay') return;
+    if (b.next >= b.list.length) { say('Це був останній допис.\nВкладки, що лишились відкритими з позначкою «☑ ГАЛОЧКА», пройдіть через Ctrl+Tab.'); return; }
+    const gapMs = settings().gap * 1000 * (0.75 + Math.random() * 0.5);
+    const wait = Math.max(0, (b.last || 0) + gapMs - Date.now());
+    if (wait > 300) say(`Наступний допис відкриється за ${Math.ceil(wait / 1000)} с…`);
+    setTimeout(() => {
+      const b2 = batch(); if (!b2 || b2.kind !== 'relay' || b2.next >= b2.list.length) return;
+      const it = b2.list[b2.next]; b2.next++; b2.opened.push(it.post); b2.last = Date.now(); setBatch(b2);
+      GM_openInTab(it.post, {active: true, insert: true});
+    }, wait);
   }
   /* Пробне відкриття: один випадковий закритий допис, де всі відомі посилання видалені.
      Якщо посилання там уже нове — пірат перезаливає, і варто відкрити решту. */
@@ -350,12 +445,7 @@
     say((r.mode === 'probe' ? `Пробне відкриття · файл ${item.num != null ? item.num : '?'} · відомі посилання видалені.` :
         `${r.idx + 1} з ${r.list.length}` + (item.num != null ? ` · файл ${item.num}` : '') + ` · збережено ${r.saved}.`) +
         `\nНатисніть «Show Player and Link» (і галочку перевірки, якщо з'явиться).`);
-    const btn = document.querySelector('.tzl-reveal, .tzl-slot button');
-    if (btn) {
-      btn.scrollIntoView({block: 'center'});
-      btn.style.outline = '4px solid #ff9800'; btn.style.outlineOffset = '4px';
-      btn.style.fontSize = '20px'; btn.style.padding = '14px 22px';
-    }
+    prepButton();
     let done = false;
     const check = async () => {
       if (done) return;
@@ -438,6 +528,7 @@
     const timer = setInterval(check, 1000);
   }
 
+  if (settings().noimg !== false && isHiddenPost()) hideImages();
   ui();
   const bi = batchItem();
   if (bi) { watchBatchTab(bi); return; }
