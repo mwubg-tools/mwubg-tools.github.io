@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bossy: збір прихованих посилань
 // @namespace    mwubg-tools
-// @version      1.3
+// @version      1.4
 // @description  Конвеєр: відкриває приховані дописи з черги по одному; після того як ви самі натиснете «Show Player and Link» і пройдете перевірку, записує посилання в сховище і переходить до наступного.
 // @match        https://femdomhd.org/*
 // @match        https://femdom.zone/*
@@ -69,15 +69,20 @@
     }
     throw new Error('не вдалося записати: забагато одночасних змін');
   }
-  async function saveLinks(posts, links, refPost) {
+  // refs: {допис: ідентифікатор посилання} — для відкритого допису з поточної сторінки,
+  // для інших дописів з тим самим файлом — з черги (який монітор бачив там востаннє)
+  async function saveLinks(posts, links, refPost, refs) {
     await updateFile('revealed.json', t => {
       const d = t ? JSON.parse(t) : {};
       for (const p of posts) { const cur = d[p] || []; for (const l of links) if (!cur.includes(l)) cur.push(l); d[p] = cur; }
       return JSON.stringify(d, null, 1);
     }, 'revealed links (collector)');
     // ідентифікатор посилання на сторінці в момент відкриття: монітор порівнює з ним наступні
-    if (refPost && PAGE_REF) await updateFile('tzlrefs.json', t => {
-      const d = t ? JSON.parse(t) : {}; d[refPost] = PAGE_REF; return JSON.stringify(d, null, 1);
+    const all = Object.assign({}, refs || {});
+    if (refPost && PAGE_REF) all[refPost] = PAGE_REF;
+    for (const k of Object.keys(all)) if (!all[k] || !posts.concat([refPost]).includes(k)) delete all[k];
+    if (Object.keys(all).length) await updateFile('tzlrefs.json', t => {
+      const d = t ? JSON.parse(t) : {}; Object.assign(d, all); return JSON.stringify(d, null, 1);
     }, 'tzl ref (collector)');
   }
   // ідентифікатори прихованих посилань на сторінці (читаємо одразу, до натискання кнопки)
@@ -90,12 +95,14 @@
     if (!q) throw new Error('у сховищі ще немає черги');
     const Q = JSON.parse(q.text), rev = rv ? JSON.parse(rv.text) : {}, tzr = tz ? JSON.parse(tz.text) : {};
     const dead = new Set(Q.dead || []), hp = Q.hidden_posts || [], cards = Q.cards || [];
-    const byNum = {};
+    const byNum = {}, refOf = {};
+    for (const h of hp) if (h.ref) refOf[h.post] = h.ref;
+    for (const c of cards) if (c.tref) refOf[c.post] = c.tref;
     for (const x of [...hp, ...cards.filter(c => c.hidden)])
       if (x.num != null) { const a = byNum[x.num] = byNum[x.num] || []; if (!a.includes(x.post)) a.push(x.post); }
     // закриті дописи, де всі відомі посилання вже видалені
     const deadHidden = hp.filter(h => (rev[h.post] || []).length && rev[h.post].every(l => dead.has(l)));
-    return {Q, rev, tzr, dead, hp, cards, byNum, deadHidden};
+    return {Q, rev, tzr, dead, hp, cards, byNum, deadHidden, refOf};
   }
   function makeList(items, D) {
     const list = [], seen = new Set();
@@ -104,7 +111,8 @@
       if (seen.has(key)) continue;        // той самий файл на іншому сайті / в іншому дописі — один раз
       seen.add(key);
       list.push({post: c.post, num: c.num, title: c.title, all: c.num != null ? D.byNum[c.num] : [c.post],
-                 known: D.rev[c.post] || [], kref: D.tzr[c.post] || c.known || ''});
+                 known: D.rev[c.post] || [], kref: D.tzr[c.post] || c.known || '',
+                 refs: Object.fromEntries((c.num != null ? D.byNum[c.num] : [c.post]).map(p => [p, D.refOf[p] || ''])) });
     }
     return list;
   }
@@ -222,7 +230,7 @@
         const nums = new Set(links.map(fileNum).filter(n => n != null));
         const posts = new Set(item.all || [item.post]);
         if (item.num != null && nums.size && !nums.has(item.num)) { posts.clear(); posts.add(item.post); }
-        await saveLinks([...posts], links, item.post);
+        await saveLinks([...posts], links, item.post, item.refs);
         const isNew = links.some(l => !(item.known || []).includes(l));
         GM_setValue(resKey(item.post), {ok: true, isNew, links, ts: Date.now()});
         say('Збережено ✓ Закриваю вкладку…');
@@ -360,7 +368,7 @@
         // посилання записуємо в усі дописи з тим самим номером файлу (інші сайти, дублі)
         const posts = new Set(item.all || [item.post]);
         if (item.num != null && nums.size && !nums.has(item.num)) { posts.clear(); posts.add(item.post); }
-        await saveLinks([...posts], links, item.post);
+        await saveLinks([...posts], links, item.post, item.refs);
         const isNew = links.some(l => !(item.known || []).includes(l));
         const refChanged = !!(PAGE_REF && item.kref && PAGE_REF !== item.kref);
         if (run().mode === 'probe') {
@@ -412,10 +420,11 @@
         const posts = new Set([thisPost()]);
         const nums = new Set(links.map(fileNum).filter(n => n != null));
         const q = await getFile('queue.json');   // той самий файл в інших дописах / на інших сайтах
+        const refs = {};
         if (q && nums.size) { const Q = JSON.parse(q.text);
           for (const c of [...(Q.cards || []), ...(Q.hidden_posts || [])])
-            if (c.num != null && nums.has(c.num) && c.post) posts.add(c.post); }
-        await saveLinks([...posts], links, thisPost());
+            if (c.num != null && nums.has(c.num) && c.post) { posts.add(c.post); if (c.tref || c.ref) refs[c.post] = c.tref || c.ref; } }
+        await saveLinks([...posts], links, thisPost(), refs);
         say(`Збережено ✓ (дописів: ${posts.size}). Можна відкривати наступний.`);
         panelButtons();
       } catch (e) {

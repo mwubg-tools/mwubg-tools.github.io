@@ -57,6 +57,7 @@ box-shadow:0 8px 30px rgba(0,0,0,.45);background:#111;max-width:min(640px,60vw);
 <header>
   <h1>Черга скарг</h1>
   <span class="mut" id="sum"></span>
+  <div id="rcbulk"></div>
   <label><input type="checkbox" id="hide"> сховати оброблені</label>
   <a class="btn" href="base.html" target="bossy_db">База</a>
   <button class="btn" id="refresh">Оновити</button>
@@ -137,6 +138,7 @@ const RANK = {revived: 0, changed: 0, hidden: 1, none: 1, draft: 2, sent: 3, dea
 const CARD_LABEL = {changed: 'ПОСИЛАННЯ ЗМІНИЛОСЬ', revived: 'ОЖИЛО ПІСЛЯ СКАРГИ', draft: 'У ЧЕРНЕТЦІ СКАРГИ', hidden: 'ПОСИЛАННЯ ПРИХОВАНЕ'};
 
 function draw(){
+  drawRcBulk();
   const J = journal(), D = draftSet();
   const list = document.getElementById('list'); list.innerHTML = '';
   const bk = document.getElementById('bulk'); bk.innerHTML = ''; const bb = bulkBox(); if (bb) bk.append(bb);
@@ -198,7 +200,8 @@ function draw(){
   document.getElementById('sum').textContent =
     `${DATA.cards.length} дописів · без скарги ${cnt.none} · приховані ${cnt.hidden} · посилання змінилось ${cnt.changed} · ожили після скарги ${cnt.revived} · ` +
     `у чернетці ${cnt.draft} · скарга подана ${cnt.sent} · видалено ${cnt.dead}` +
-    ` · tezfiles: ${DATA.counts.tezfiles}, keep2share: ${DATA.counts.keep2share} · дані: ${DATA.generated || '—'}`;
+    ` · tezfiles: ${DATA.counts.tezfiles}, keep2share: ${DATA.counts.keep2share} · дані: ${DATA.generated || '—'}` +
+    (DATA.progress ? ` · ⏳ ${DATA.progress}` : '');
   drawExtra();
   const mx = document.getElementById('maxnum');
   mx.textContent = m ? `Найбільший номер файлу: ${m.name}` +
@@ -287,6 +290,24 @@ async function saveRef(post, ref){
   await GH.update('tzlrefs.json', t => { const d = t ? JSON.parse(t) : {}; d[post] = ref; return JSON.stringify(d, null, 1); }, 'tzl ref');
   TZR[post] = ref;
 }
+async function saveRefs(map){          // {допис: ідентифікатор} одним записом
+  await GH.update('tzlrefs.json', t => { const d = t ? JSON.parse(t) : {}; Object.assign(d, map); return JSON.stringify(d, null, 1); }, 'tzl refs (bulk)');
+  Object.assign(TZR, map);
+}
+// картки «посилання змінилось», де нове посилання вже відкрите і теж видалене — робити нічого
+const rcDone = c => rcActive(c) && effLinks(c).length && effLinks(c).every(l => DEADSET.has(l));
+function drawRcBulk(){
+  const box = document.getElementById('rcbulk'); box.innerHTML = '';
+  const list = DATA.cards.filter(rcDone);
+  if (!list.length) return;
+  const b = el('button', {class: 'btn', onclick: async () => {
+    b.disabled = true; b.textContent = 'Зберігаю…';
+    try { await saveRefs(Object.fromEntries(list.map(c => [c.post, c.tref]))); }
+    catch(e){ alert('Не вдалося зберегти: ' + e.message); }
+    await load();
+  }}, `Зняти позначку «посилання змінилось» з ${list.length} карт${list.length === 1 ? 'ки' : 'ок'}, де всі посилання вже видалені`);
+  box.append(b);
+}
 async function saveRevealed(post, add, remove){
   await GH.update('revealed.json', t => {
     const d = t ? JSON.parse(t) : {};
@@ -368,7 +389,7 @@ async function load(manual){
     const [q, j, rv, tz] = await Promise.all([GH.get('queue.json'), GH.get('journal.json'), GH.get('revealed.json'), GH.get('tzlrefs.json')]);
     TZR = tz ? JSON.parse(tz.text) : {};
     REV = rv ? JSON.parse(rv.text) : {};
-    if (q) DATA = Object.assign(DATA, JSON.parse(q.text));
+    if (q) { delete DATA.progress; DATA = Object.assign(DATA, JSON.parse(q.text)); }
     DEADSET = new Set(DATA.dead || []);
     JR = j ? (JSON.parse(j.text).complaints || []) : [];
     LOADED = true;
