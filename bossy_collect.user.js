@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bossy: збір прихованих посилань
 // @namespace    mwubg-tools
-// @version      1.5
+// @version      1.6
 // @description  Конвеєр: відкриває приховані дописи з черги по одному; після того як ви самі натиснете «Show Player and Link» і пройдете перевірку, записує посилання в сховище і переходить до наступного.
 // @match        https://femdomhd.org/*
 // @match        https://femdom.zone/*
@@ -85,6 +85,41 @@
       const d = t ? JSON.parse(t) : {}; Object.assign(d, all); return JSON.stringify(d, null, 1);
     }, 'tzl ref (collector)');
   }
+  /* ---------- відкладений запис: вкладка кладе посилання в сховище Violentmonkey і закривається,
+     а на GitHub їх пачкою записує будь-яка відкрита сторінка сайту з цим юзерскриптом ---------- */
+  const PEND = 'pend:';
+  function addPending(posts, links, refs) {
+    GM_setValue(PEND + Date.now() + ':' + Math.random().toString(36).slice(2, 8), {posts, links, refs: refs || {}, ts: Date.now()});
+  }
+  const pendingKeys = () => GM_listValues().filter(k => k.startsWith(PEND));
+  let flushing = false;
+  async function flushPending() {
+    if (flushing || !cfg()) return 0;
+    const keys = pendingKeys(); if (!keys.length) return 0;
+    const lock = GM_getValue('flushlock', 0);
+    if (lock && Date.now() - lock < 30000) return 0;          // інша вкладка вже записує
+    flushing = true; GM_setValue('flushlock', Date.now());
+    try {
+      const items = keys.map(k => GM_getValue(k, null)).filter(Boolean);
+      const refs = {};
+      for (const it of items) for (const [p, r] of Object.entries(it.refs || {})) if (r && it.posts.includes(p)) refs[p] = r;
+      await updateFile('revealed.json', t => {
+        const d = t ? JSON.parse(t) : {};
+        for (const it of items) for (const p of it.posts) { const cur = d[p] || []; for (const l of it.links) if (!cur.includes(l)) cur.push(l); d[p] = cur; }
+        return JSON.stringify(d, null, 1);
+      }, `revealed links (collector, ${items.length})`);
+      if (Object.keys(refs).length) await updateFile('tzlrefs.json', t => {
+        const d = t ? JSON.parse(t) : {}; Object.assign(d, refs); return JSON.stringify(d, null, 1);
+      }, 'tzl refs (collector)');
+      for (const k of keys) GM_deleteValue(k);                  // лише після успішного запису
+      return items.length;
+    } catch (e) {
+      return 0;                                                 // лишаються в сховищі — спробуємо ще
+    } finally {
+      GM_deleteValue('flushlock'); flushing = false;
+    }
+  }
+
   // ідентифікатори прихованих посилань на сторінці (читаємо одразу, до натискання кнопки)
   const PAGE_REF = (() => { const r = []; document.querySelectorAll('[data-tzl-ref]').forEach(e => {
     const v = (e.getAttribute('data-tzl-ref') || '').trim(); if (v && !r.includes(v)) r.push(v); }); return r.join('|'); })();
@@ -224,8 +259,10 @@
     const b = batch(); if (!b) return '';
     const res = b.opened.map(p => GM_getValue(resKey(p), null));
     const saved = res.filter(r => r && r.ok).length, changed = res.filter(r => r && r.isNew).length;
+    const pend = pendingKeys().length;
     return `\nУсього в списку: ${b.list.length} · відкрито: ${b.opened.length} · збережено: ${saved}` +
-           ` (нових посилань: ${changed}) · чекають: ${b.opened.length - saved}`;
+           ` (нових посилань: ${changed}) · чекають: ${b.opened.length - saved}` +
+           (pend ? ` · ще не записано на GitHub: ${pend}` : '');
   }
   function showBatch() {
     const b = batch(); if (!b) return;
@@ -245,7 +282,8 @@
     else button('Завершити', finishBatch, true);
     button('Зупинити пакет', stopBatch);
   }
-  function finishBatch() {
+  async function finishBatch() {
+    for (let i = 0; i < 10 && pendingKeys().length; i++) { say('Дописую на GitHub…'); await flushPending(); if (pendingKeys().length) await new Promise(r => setTimeout(r, 1500)); }
     const t = batchLine(); setBatch(null); clearResults();
     say('Пакет завершено.' + t + '\nОновіть чергу — посилання вже там.'); panelButtons();
   }
@@ -269,7 +307,8 @@
     say((relay ? `Естафета · ${pos} з ${b0.list.length}` : 'Пакет') + ` · файл ${item.num != null ? item.num : '?'}.\n` +
         (relay ? 'Натисніть «Show Player and Link» — наступний допис відкриється сам, ця вкладка збереже посилання й закриється.'
                : 'Натисніть «Show Player and Link» і переходьте до наступної вкладки — ця збереже посилання й закриється сама.'));
-    btns.innerHTML = ''; button('Пропустити (закрити)', () => { if (relay) relayNext(); window.close(); });
+    let nextOpened = Promise.resolve();
+    btns.innerHTML = ''; button('Пропустити (закрити)', async () => { if (relay && !clicked) { clicked = true; await relayNext(); } window.close(); });
     prepButton();
     const title0 = document.title;
     let clicked = false;
@@ -277,7 +316,7 @@
     document.addEventListener('click', e => {
       if (clicked || !e.isTrusted || !e.target.closest || !e.target.closest('.tzl-reveal, .tzl-slot')) return;
       clicked = true;
-      if (relay) relayNext();
+      if (relay) nextOpened = relayNext();
       setTimeout(() => { if (!done) { document.title = '☑ ГАЛОЧКА · ' + title0;
         say('Посилання ще немає — мабуть, треба поставити галочку перевірки. Після неї вкладка закриється сама.'); } }, 8000);
     }, true);
@@ -291,11 +330,14 @@
         const nums = new Set(links.map(fileNum).filter(n => n != null));
         const posts = new Set(item.all || [item.post]);
         if (item.num != null && nums.size && !nums.has(item.num)) { posts.clear(); posts.add(item.post); }
-        await saveLinks([...posts], links, item.post, item.refs);
+        // миттєво — у сховище Violentmonkey (на диску); на GitHub запише будь-яка відкрита вкладка сайту
+        const refs = Object.assign({}, item.refs || {}); if (PAGE_REF) refs[item.post] = PAGE_REF;
+        addPending([...posts], links, refs);
         const isNew = links.some(l => !(item.known || []).includes(l));
         GM_setValue(resKey(item.post), {ok: true, isNew, links, ts: Date.now()});
         say('Збережено ✓ Закриваю вкладку…');
-        setTimeout(() => window.close(), 600);
+        await nextOpened;                       // спершу відкрити наступний допис, потім закритись
+        setTimeout(() => window.close(), 150);
       } catch (e) {
         done = false; say('Не вдалося зберегти: ' + e.message + '\nСпробую ще раз через 5 с.'); setTimeout(check, 5000);
       }
@@ -341,17 +383,21 @@
     handles[norm(list[0].post)] = GM_openInTab(list[0].post, {active: true, insert: true});
     showBatch();
   }
+  // повертає Promise, що виконується, коли наступна вкладка відкрита: вкладка не закривається раніше
   function relayNext() {
-    const b = batch(); if (!b || b.kind !== 'relay') return;
-    if (b.next >= b.list.length) { say('Це був останній допис.\nВкладки, що лишились відкритими з позначкою «☑ ГАЛОЧКА», пройдіть через Ctrl+Tab.'); return; }
+    return new Promise(done => {
+    const b = batch(); if (!b || b.kind !== 'relay') return done();
+    if (b.next >= b.list.length) { say('Це був останній допис.\nВкладки, що лишились відкритими з позначкою «☑ ГАЛОЧКА», пройдіть по черзі.'); return done(); }
     const gapMs = settings().gap * 1000 * (0.75 + Math.random() * 0.5);
     const wait = Math.max(0, (b.last || 0) + gapMs - Date.now());
     if (wait > 300) say(`Наступний допис відкриється за ${Math.ceil(wait / 1000)} с…`);
     setTimeout(() => {
-      const b2 = batch(); if (!b2 || b2.kind !== 'relay' || b2.next >= b2.list.length) return;
+      const b2 = batch(); if (!b2 || b2.kind !== 'relay' || b2.next >= b2.list.length) return done();
       const it = b2.list[b2.next]; b2.next++; b2.opened.push(it.post); b2.last = Date.now(); setBatch(b2);
       GM_openInTab(it.post, {active: true, insert: true});
+      done();
     }, wait);
+    });
   }
   /* Пробне відкриття: один випадковий закритий допис, де всі відомі посилання видалені.
      Якщо посилання там уже нове — пірат перезаливає, і варто відкрити решту. */
@@ -531,6 +577,7 @@
   if (settings().noimg !== false && isHiddenPost()) hideImages();
   ui();
   const bi = batchItem();
+  setInterval(flushPending, 3000); setTimeout(flushPending, 800);
   if (bi) { watchBatchTab(bi); return; }
   panelButtons();
   // контрольна вкладка: оновлює лічильники і закриває вкладки, які вже зберегли посилання
