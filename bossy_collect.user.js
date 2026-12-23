@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bossy: збір прихованих посилань
 // @namespace    mwubg-tools
-// @version      1.6
+// @version      1.7
 // @description  Конвеєр: відкриває приховані дописи з черги по одному; після того як ви самі натиснете «Show Player and Link» і пройдете перевірку, записує посилання в сховище і переходить до наступного.
 // @match        https://femdomhd.org/*
 // @match        https://femdom.zone/*
@@ -317,7 +317,7 @@
       if (clicked || !e.isTrusted || !e.target.closest || !e.target.closest('.tzl-reveal, .tzl-slot')) return;
       clicked = true;
       if (relay) nextOpened = relayNext();
-      setTimeout(() => { if (!done) { document.title = '☑ ГАЛОЧКА · ' + title0;
+      setTimeout(() => { if (!done && !unknownHost) { document.title = '☑ ГАЛОЧКА · ' + title0;
         say('Посилання ще немає — мабуть, треба поставити галочку перевірки. Після неї вкладка закриється сама.'); } }, 8000);
     }, true);
     let done = false;
@@ -486,6 +486,40 @@
     scope.querySelectorAll('iframe[src]').forEach(f => { const m = HOST_RE.exec(f.src); if (m && !bogus(m[0]) && !/\/video\//.test(m[0])) out.add(m[0]); });
     return [...out];
   }
+  /* ---------- незнайомий файлообмінник ----------
+     Після натискання кнопки в місці прихованого посилання з'явилась адреса сайту, якого немає в HOST_RE.
+     Лише попереджає: нічого не зберігає і вкладку не закриває. */
+  let unknownHost = '';
+  const SKIP_HOST = /(^|\.)(cloudflare\.com|google\.com|googleapis\.com|gstatic\.com|wordpress\.(org|com)|wp\.com|gravatar\.com|w\.org|youtube\.com|twitter\.com|x\.com|facebook\.com|t\.me|telegram\.me|reddit\.com|pinterest\.com|whatsapp\.com)$/i;
+  function watchUnknown() {
+    const slot = document.querySelector('.tzl-slot, [data-tzl-ref], .tzl-reveal'); if (!slot) return;
+    const box = slot.closest('.tzl-slot') || slot, area = box.parentElement || document.body;
+    const grab = () => { const out = [];
+      document.querySelectorAll('a[href], [data-url], iframe[src]').forEach(el => {
+        const v = el.getAttribute('data-url') || el.getAttribute('href') || el.getAttribute('src') || '';
+        let u; try { u = new URL(v, location.href); } catch (e) { return; }
+        if (!/^https?:$/.test(u.protocol) || u.hostname === location.hostname || SKIP_HOST.test(u.hostname) || HOST_RE.test(u.href)) return;
+        if (area.contains(el) || /Boss[^\/]*\d/i.test(u.pathname)) out.push(u.href); });
+      return out; };
+    const before = new Set(grab());
+    let pressed = false, since = 0;
+    document.addEventListener('click', e => { if (e.isTrusted && e.target.closest && e.target.closest('.tzl-reveal, .tzl-slot')) pressed = true; }, true);
+    const t = setInterval(() => {
+      if (findLinks().length) { clearInterval(t); return; }       // звичайний файлообмінник — усе гаразд
+      if (!pressed) return;
+      const fresh = grab().filter(u => !before.has(u));
+      if (!fresh.length) { since = 0; return; }
+      if (!since) { since = Date.now(); return; }
+      if (Date.now() - since < 3000) return;                      // дати час з'явитись відомому посиланню
+      clearInterval(t);
+      const link = fresh.find(u => /Boss[^\/]*\d|\.mp4/i.test(u)) || fresh[0];
+      unknownHost = new URL(link).hostname;
+      document.title = '❗ НОВИЙ САЙТ · ' + unknownHost;
+      say(`❗ Схоже, незнайомий файлообмінник: ${unknownHost}\n${link}\nПосилання НЕ збережено. Якщо це справді файл, а не реклама, — надішли назву сайту Claude, щоб додати.`);
+      msg.style.whiteSpace = 'pre-line'; msg.style.wordBreak = 'break-word'; panel.style.outline = '3px solid #e53935';
+      button('Скопіювати адресу', async e => { try { await navigator.clipboard.writeText(link); e.target.textContent = 'Скопійовано'; } catch (_) { prompt('Адреса:', link); } }, true);
+    }, 500);
+  }
   function watch() {
     const r = run(), item = r.list[r.idx];
     say((r.mode === 'probe' ? `Пробне відкриття · файл ${item.num != null ? item.num : '?'} · відомі посилання видалені.` :
@@ -576,6 +610,7 @@
 
   if (settings().noimg !== false && isHiddenPost()) hideImages();
   ui();
+  if (isHiddenPost()) watchUnknown();
   const bi = batchItem();
   setInterval(flushPending, 3000); setTimeout(flushPending, 800);
   if (bi) { watchBatchTab(bi); return; }
