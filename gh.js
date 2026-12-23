@@ -59,7 +59,20 @@ const GH = (() => {
     return {sha: j.sha, size: j.size, content: j.content, encoding: j.encoding};
   }
 
-  /* Великі файли кешуються в Cache API, щоб не завантажувати їх щоразу */
+  /* Перелік файлів сховища з їхніми sha, без вмісту: {файл: sha}. Одночасні запити — один спільний */
+  let listing = null;
+  function shas(){
+    if (!listing) listing = (async () => {
+      const r = await req(contents('').replace(/\/$/, ''), {headers: hdr()});
+      if (r.status === 404) return {};
+      if (!r.ok) throw new GhError('перелік файлів: ' + r.status, r.status);
+      return Object.fromEntries((await r.json()).filter(f => f.type === 'file').map(f => [f.name, f.sha]));
+    })().finally(() => { listing = null; });
+    return listing;
+  }
+
+  /* Файли кешуються (у пам'яті сторінки і в Cache API) і завантажуються, лише коли змінився sha */
+  const MEM = {};
   const CACHE = 'gh-files-v1';
   async function cacheGet(path, sha){
     try { const c = await caches.open(CACHE); const r = await c.match('/__gh/' + path + '?sha=' + sha); return r ? await r.text() : null; }
@@ -75,15 +88,22 @@ const GH = (() => {
 
   /* Вміст файлу: {text, sha} або null, якщо файлу ще немає */
   async function get(path){
+    const sha = (await shas())[path];
+    if (!sha) return null;
+    if (MEM[path] && MEM[path].sha === sha) return {text: MEM[path].text, sha};
+    const cached = await cacheGet(path, sha);
+    if (cached !== null){ MEM[path] = {sha, text: cached}; return {text: cached, sha}; }
+    // об'єкт, а не raw: у відповіді є sha саме цього вмісту (файл могли щойно змінити)
     const m = await meta(path);
     if (!m) return null;
-    if (m.content && m.encoding === 'base64') return {text: unb64(m.content), sha: m.sha};
-    const cached = await cacheGet(path, m.sha);
-    if (cached !== null) return {text: cached, sha: m.sha};
-    const r = await req(contents(path), {headers: hdr('application/vnd.github.raw+json')});
-    if (!r.ok) throw new GhError(`читання ${path}: ${r.status}`, r.status);
-    const text = await r.text();
-    cachePut(path, m.sha, text);
+    let text;
+    if (m.content && m.encoding === 'base64') text = unb64(m.content);
+    else {
+      const r = await req(contents(path), {headers: hdr('application/vnd.github.raw+json')});
+      if (!r.ok) throw new GhError(`читання ${path}: ${r.status}`, r.status);
+      text = await r.text();
+    }
+    MEM[path] = {sha: m.sha, text}; cachePut(path, m.sha, text);
     return {text, sha: m.sha};
   }
 
@@ -95,7 +115,7 @@ const GH = (() => {
     if (r.status === 409 || r.status === 422) throw new GhError('файл змінено з іншого пристрою', 409);
     if (!r.ok) throw new GhError(`запис ${path}: ${r.status}`, r.status);
     const j = await r.json();
-    if (text.length > 900000) cachePut(path, j.content.sha, text);
+    MEM[path] = {sha: j.content.sha, text}; cachePut(path, j.content.sha, text);
     return j.content.sha;
   }
 
