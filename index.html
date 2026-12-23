@@ -142,20 +142,33 @@ function draw(){
   const J = journal(), D = draftSet();
   const list = document.getElementById('list'); list.innerHTML = '';
   const bk = document.getElementById('bulk'); bk.innerHTML = ''; const bb = bulkBox(); if (bb) bk.append(bb);
-  const rows = DATA.cards.map(c => {
+  const inQ = new Set(DATA.cards.map(c => c.post));
+  const rows = [...DATA.cards, ...(DATA.recent || []).filter(c => !inQ.has(c.post))].map(c => {
     const L = effLinks(c), K = markKeys(c);
     const ls = L.map(l => ({l, ...linkState(c, l, J, D)}));
     const st = rcActive(c) ? 'changed' : c.hidden && !L.length ? 'hidden' : ls.reduce((a, x) => RANK[x.s] < RANK[a] ? x.s : a, 'dead');
     const manual = JR.some(j => j.manual && (j.pairs || []).length && j.pairs.every(p => K.includes(p.infr)) && K.every(l => j.pairs.some(p => p.infr === l)));
-    return {c, ls, st, done: st !== 'changed' && (st === 'sent' || st === 'dead' || manual), manual};
+    const filed = Math.max(0, ...K.map(l => J[l] || 0));
+    if (c.recent){       // уже пройдена картка: лишається внизу як історія
+      const miss = ls.some(x => x.s === 'none' && ((DATA.tez || []).includes(x.l) || (DATA.k2s || []).includes(x.l)));
+      return {c, ls, st, manual, filed, miss, done: true};
+    }
+    return {c, ls, st, filed, done: st !== 'changed' && (st === 'sent' || st === 'dead' || manual), manual};
   });
-  rows.sort((a, b) => (a.done - b.done) || (RANK[a.st] - RANK[b.st]) ||
-    ((a.st === 'hidden' && b.st === 'hidden') ? ((b.c.num || 0) - (a.c.num || 0)) : 0) ||
-    ((b.c.flags.length > 0) - (a.c.flags.length > 0)) || a.c.title.localeCompare(b.c.title));
+  /* порядок: живі без скарги → решта необроблених → оброблені; усередині кожної групи найновіші згори */
+  const grp = r => r.done ? 2 : r.st === 'none' || r.st === 'revived' ? 0 : 1;
+  const when = r => r.done ? Math.max(r.c.added || 0, r.filed) : (r.c.added || 0);
+  rows.sort((a, b) => (grp(a) - grp(b)) || (when(b) - when(a)) ||
+    ((b.c.num || 0) - (a.c.num || 0)) || a.c.title.localeCompare(b.c.title));
   const cnt = {revived: 0, changed: 0, hidden: 0, none: 0, draft: 0, sent: 0, dead: 0, done: 0};
-  let shown = 0;
+  let shown = 0, headed = false;
+  const nDone = rows.filter(r => r.done).length;
+  const headLine = t => el('h2', {style: 'grid-column:1/-1;font-size:16px;margin:14px 0 0'}, t);
   for (const r of rows){
-    cnt[r.st]++; if (r.done) cnt.done++;
+    if (!r.c.recent) cnt[r.st]++;
+    if (r.done) cnt.done++;
+    if (r.done && !headed){ headed = true;
+      list.append(headLine(hide.checked ? `Оброблені приховано: ${nDone} (зніміть галочку «сховати оброблені» вгорі)` : `Оброблені, найновіші згори: ${nDone}`)); }
     if (r.done && hide.checked) continue;
     shown++;
     const c = r.c;
@@ -185,9 +198,11 @@ function draw(){
     list.append(el('div', {class: 'card' + (r.done ? ' done' : '') + ' s-' + r.st}, imgs,
       el('div', {class: 'body'},
         el('div', {class: 't'},
+          r.miss ? el('span', {class: 'badge Brevived'}, 'ЖИВЕ, СКАРГИ НЕ БУЛО') : null,
           CARD_LABEL[r.st] ? el('span', {class: 'badge B' + r.st}, CARD_LABEL[r.st]) : null,
           c.flags.map(f => el('span', {class: 'badge ' + f}, f === 'REVIVED' ? 'ОЖИЛО' : 'НОВЕ')), c.title),
         el('div', {class: 'mut'}, c.site + ' · ', el('a', {href: c.post, target: '_blank', rel: 'noopener noreferrer'}, 'відкрити допис')),
+        c.added || r.filed ? el('div', {class: 'mut'}, [c.added ? `з’явилось ${fmt(c.added)}` : '', r.filed ? `скарга ${fmt(r.filed)}` : ''].filter(Boolean).join(' · ')) : null,
         c.hidden ? hiddenBox(c) : null,
         el('div', {class: 'links'}, r.ls.map(linkLine)),
         c.also.length ? el('div', {class: 'mut'}, 'також тут: ', c.also.flatMap((u, i) => [i ? ', ' : '',
@@ -200,7 +215,7 @@ function draw(){
   document.getElementById('sum').textContent =
     `${DATA.cards.length} дописів · без скарги ${cnt.none} · приховані ${cnt.hidden} · посилання змінилось ${cnt.changed} · ожили після скарги ${cnt.revived} · ` +
     `у чернетці ${cnt.draft} · скарга подана ${cnt.sent} · видалено ${cnt.dead}` +
-    ` · tezfiles: ${DATA.counts.tezfiles}, keep2share: ${DATA.counts.keep2share} · дані: ${DATA.generated || '—'}` +
+    ` · tezfiles: ${DATA.counts.tezfiles}${accNote(DATA.tez)}, keep2share: ${DATA.counts.keep2share}${accNote(DATA.k2s)} · дані: ${DATA.generated || '—'}` +
     (DATA.progress ? ` · ⏳ ${DATA.progress}` : '');
   drawExtra();
   const mx = document.getElementById('maxnum');
@@ -319,6 +334,14 @@ async function saveRevealed(post, add, remove){
 }
 
 let UNCHECKED = new Set();
+/* « (вільних 3, преміум 27)» — доступ до файлів, якщо API його повідомило */
+function accNote(arr){
+  const A = DATA.fh_access || {}, n = {free: 0, premium: 0, private: 0, unk: 0};
+  for (const l of arr || []) n[A[l] || 'unk']++;
+  if (!n.free && !n.premium && !n.private) return '';
+  return ' (' + [['free', 'вільних'], ['premium', 'преміум'], ['private', 'приватних'], ['unk', 'невідомо']]
+    .filter(([k]) => n[k]).map(([k, t]) => `${t} ${n[k]}`).join(', ') + ')';
+}
 /* ---- tezfiles / keep2share і заміщення ---- */
 function drawExtra(){
   const x = document.getElementById('extra'); x.innerHTML = '';
@@ -349,8 +372,12 @@ function drawExtra(){
     if (!arr || !arr.length) return;
     const groups = {revived: [], new: [], sent: []};
     for (const l of arr) groups[fhState(l)].push(l);
-    const block = (key, title, hint, withMark) => {
-      const g = groups[key];
+    const AC = DATA.fh_access || {};
+    const prem = l => AC[l] === 'premium' || AC[l] === 'private';
+    /* вільні (або з невідомим доступом) і преміум — окремими списками зі своїми кнопками */
+    const block = (key, title, hint, withMark) => [false, true].map(p =>
+      part(key, title + (p ? ' · 🔒 лише преміум' : ''), p ? 'Вільно не завантажити — менш терміново. ' + hint : hint, withMark, groups[key].filter(l => prem(l) === p)));
+    const part = (key, title, hint, withMark, g) => {
       if (!g.length) return null;
       return el('div', {class: 'box fh-' + key, style: 'margin-bottom:10px'},
         el('div', {style: 'font-weight:600;margin-bottom:2px'}, `${title}: ${g.length}`),
@@ -359,12 +386,13 @@ function drawExtra(){
         g.map(l => el('div', {}, el('a', {href: l, target: '_blank', rel: 'noopener noreferrer'}, l),
           key === 'sent' ? el('span', {class: 'mut'}, ` — скарга ${fmt(J[l])}`) :
           key === 'revived' && LD[l] ? el('span', {class: 'mut'}, ` — видаляли ${fmt(LD[l])}`) :
-          UNCHECKED.has(l) ? el('span', {class: 'mut'}, ' — додано вручну, ще не перевірено') : null)));
+          UNCHECKED.has(l) ? el('span', {class: 'mut'}, ' — додано вручну, ще не перевірено') : null,
+          AC[l] === 'free' ? el('span', {class: 'mut'}, ' · вільне завантаження') : null)));
     };
-    x.append(...[el('h2', {}, `${name}: живих ${arr.length}`),
+    x.append(...[el('h2', {}, `${name}: живих ${arr.length}` + accNote(arr)),
       block('revived', 'Ожили після скарги', 'Файл уже видаляли, а він знову живий — потрібна повторна скарга.', true),
       block('new', 'Нові — скарг ще не було', 'Скопіюйте, подайте скаргу через форму ' + name + ', потім натисніть «Скаргу на ці подано».', true),
-      block('sent', 'Скаргу подано — чекаємо видалення', 'Зникнуть звідси, щойно файли видалять.', false)].filter(Boolean));
+      block('sent', 'Скаргу подано — чекаємо видалення', 'Зникнуть звідси, щойно файли видалять.', false)].flat().filter(Boolean));
   };
   const manualOf = host => [...new Set(Object.values(REV).flat())].filter(l =>
     (host === 'tezfiles' ? /(^|\.)(tezfiles|tesfiles)\.com$/i : /(^|\.)(keep2share\.(cc|com)|k2s\.cc)$/i).test(new URL(l).hostname));
@@ -395,7 +423,7 @@ async function load(manual){
     LOADED = true;
     let warn = '';
     if (!q) warn = 'У сховищі ще немає даних черги (queue.json). Їх запише планшет або скрипт на ноутбуці.';
-    else if (DATA.generated_ts && Date.now() - DATA.generated_ts > 6 * 3600e3)
+    else if (DATA.generated_ts && Date.now() - DATA.generated_ts > (new Date().getHours() < 8 ? 12 : 6) * 3600e3)   // вночі повних перевірок немає
       warn = `Дані черги давно не оновлювались (${DATA.generated}). Перевірте, чи працює скрипт на планшеті.`;
     w.textContent = warn; w.style.display = warn ? 'block' : 'none';
   } catch(e){
