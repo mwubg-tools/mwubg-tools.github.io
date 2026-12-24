@@ -31,7 +31,7 @@ color:#fff;margin-right:4px;vertical-align:2px}.REVIVED{background:var(--rev)}.N
 .lk{margin-bottom:4px}.st{font-size:12px;font-weight:600}
 .st.revived{color:var(--rev)}
 .hid{border-left:3px solid #b7791f;padding-left:8px;display:flex;flex-direction:column;gap:4px}
-.kn{font-size:12px}.Bhidden{background:#b7791f}.Bchanged{background:#c0392b}.rcn{font-size:13px;margin:4px 0;color:var(--rev)}.st.repl{color:#7a4fc4;font-weight:400}
+.kn{font-size:12px}.Bhidden{background:#b7791f}.Bvlive{background:#c0392b}.Bvdead{background:#777}.Bchanged{background:#c0392b}.rcn{font-size:13px;margin:4px 0;color:var(--rev)}.st.repl{color:#7a4fc4;font-weight:400}
 .links .st.repl a{display:inline}.st.sent{color:var(--mut);font-weight:400}.st.draft{color:#b7791f}.st.none{color:var(--ink)}.st.dead{color:var(--new)}
 .Brevived{background:var(--rev)}.Bdraft{background:#b7791f}
 .card.s-revived{border-color:var(--rev);border-width:2px}
@@ -135,6 +135,12 @@ function linkState(c, l, J, D){
   return {s: 'none'};
 }
 const RANK = {revived: 0, changed: 0, hidden: 1, none: 1, draft: 2, sent: 3, dead: 4};
+/* нові дописи з прихованим посиланням: чи варто чіпати (монітор судить за старими дописами того ж файлу) */
+const VERDICT = {
+  live: ['Bvlive', 'ПЕРЕЗАЛИТО, ЙМОВІРНО ЖИВЕ', 'У старому дописі з цим файлом посилання замінено або живе. Одна скарга закриє файл в усіх дописах.'],
+  dead: ['Bvdead', 'МЕРТВИЙ ДУБЛЬ, НЕ ЧІПАТИ', 'У старому дописі посилання те саме, а файл видалено.'],
+  filed: ['Bvdead', 'ДУБЛЬ, СКАРГУ ВЖЕ ПОДАНО', 'Те саме посилання, що й у старому дописі; чекаємо на видалення.'],
+  unknown: ['Bhidden', 'НЕВІДОМО, МОЖЕ БУТИ ЖИВЕ', 'Старих дописів із цим файлом для порівняння немає — варто відкрити.']};
 const CARD_LABEL = {changed: 'ПОСИЛАННЯ ЗМІНИЛОСЬ', revived: 'ОЖИЛО ПІСЛЯ СКАРГИ', draft: 'У ЧЕРНЕТЦІ СКАРГИ', hidden: 'ПОСИЛАННЯ ПРИХОВАНЕ'};
 
 function draw(){
@@ -156,7 +162,9 @@ function draw(){
     return {c, ls, st, filed, done: st !== 'changed' && (st === 'sent' || st === 'dead' || manual), manual};
   });
   /* порядок: живі без скарги → решта необроблених → оброблені; усередині кожної групи найновіші згори */
-  const grp = r => r.done ? 2 : r.st === 'none' || r.st === 'revived' ? 0 : 1;
+  const vd = r => r.st === 'hidden' && VERDICT[r.c.verdict] ? r.c.verdict : '';
+  const grp = r => r.done ? 3 : r.st === 'none' || r.st === 'revived' || vd(r) === 'live' || vd(r) === 'unknown' ? 0 :
+    vd(r) ? 2 : 1;      // мертві дублі — після змінених
   const when = r => r.done ? Math.max(r.c.added || 0, r.filed) : (r.c.added || 0);
   rows.sort((a, b) => (grp(a) - grp(b)) || (when(b) - when(a)) ||
     ((b.c.num || 0) - (a.c.num || 0)) || a.c.title.localeCompare(b.c.title));
@@ -199,10 +207,12 @@ function draw(){
       el('div', {class: 'body'},
         el('div', {class: 't'},
           r.miss ? el('span', {class: 'badge Brevived'}, 'ЖИВЕ, СКАРГИ НЕ БУЛО') : null,
+          vd(r) ? el('span', {class: 'badge ' + VERDICT[vd(r)][0]}, VERDICT[vd(r)][1]) :
           CARD_LABEL[r.st] ? el('span', {class: 'badge B' + r.st}, CARD_LABEL[r.st]) : null,
           c.flags.map(f => el('span', {class: 'badge ' + f}, f === 'REVIVED' ? 'ОЖИЛО' : 'НОВЕ')), c.title),
         el('div', {class: 'mut'}, c.site + ' · ', el('a', {href: c.post, target: '_blank', rel: 'noopener noreferrer'}, 'відкрити допис')),
         c.added || r.filed ? el('div', {class: 'mut'}, [c.added ? `з’явилось ${fmt(c.added)}` : '', r.filed ? `скарга ${fmt(r.filed)}` : ''].filter(Boolean).join(' · ')) : null,
+        vd(r) ? el('div', {class: 'mut'}, VERDICT[vd(r)][2]) : null,
         histLine(c),
         c.hidden ? hiddenBox(c) : null,
         el('div', {class: 'links'}, r.ls.map(linkLine)),
@@ -224,8 +234,10 @@ function draw(){
     (m.prev != null ? (m.newer.length ? ` — нові понад ${m.prev}: ${m.newer.join(', ')}` : ` — без змін (максимум ${m.prev} з ${m.changed})`) : '') +
     ` · різних номерів: ${m.count}` : '';
   const wv = DATA.wave;
-  if (wv) mx.append(el('div', {id: 'wave'}, `Остання хвиля перезаливу, ${fmt(wv.ts)}: файлів ${wv.files} · уперше з wayshare ${wv.from_ws} · давніх ${wv.old}` +
-    (wv.other ? ` · без відомої історії ${wv.other}` : '') +
+  if (wv) mx.append(el('div', {id: 'wave'}, `Остання хвиля перезаливу, ${fmt(wv.ts)}: файлів ${wv.files}` +
+    (wv.new ? (wv.new.length ? ` · ‼ НОВИХ ${wv.new.length} (${wv.new.slice(0, 12).join(', ')}${wv.new.length > 12 ? '…' : ''})` : ' · усі вже перезаливались, нових немає') : '') +
+    ` · уперше з wayshare ${wv.from_ws} · давніх ${wv.old}` +
+    (wv.streak > 1 ? ` · той самий набір ${wv.streak}-й раз поспіль` : '') +
     (wv.prev_ts ? ` · збігається з минулою (${fmt(wv.prev_ts)}, файлів ${wv.prev_files}): ${wv.same}` : '')));
   mx.className = 'mx' + (m && m.newer && m.newer.length ? ' up' : '');
   if (!shown) list.append(el('p', {class: 'mut'}, LOADED ? 'Нічого не лишилось — усе оброблено.' : 'Завантаження…'));
