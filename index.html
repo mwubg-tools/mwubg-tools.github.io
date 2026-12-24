@@ -260,7 +260,7 @@ function hiddenBox(c){
         const urls = t.match(/https?:\/\/[^\s"'<>]+/g) || [];
         if (!urls.length){ alert('У буфері немає посилання.'); return; }
         e.target.disabled = true; e.target.textContent = 'Зберігаю…';
-        try { await saveRevealed(c.post, urls, []); } catch(err){ alert('Не вдалося зберегти: ' + err.message); }
+        try { await saveRevealed(c.post, urls, []); if (rcActive(c)) await saveRef(c.post, c.tref); } catch(err){ alert('Не вдалося зберегти: ' + err.message); }
         await load();
       }}, 'Вставити з буфера') : null));
 }

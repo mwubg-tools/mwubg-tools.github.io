@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bossy: збір прихованих посилань
 // @namespace    mwubg-tools
-// @version      1.7
+// @version      1.8
 // @description  Конвеєр: відкриває приховані дописи з черги по одному; після того як ви самі натиснете «Show Player and Link» і пройдете перевірку, записує посилання в сховище і переходить до наступного.
 // @match        https://femdomhd.org/*
 // @match        https://femdom.zone/*
@@ -218,6 +218,14 @@
              ' Нові дописи потрапляють у чергу після перевірки монітором; поки що відкривайте їх самі — посилання збережеться.'));
         return;
       }
+      // показати, що саме буде відкрито, — щоб випадково не пройти всі закриті дописи замість змінених
+      const isRc = c => c.rc && c.tref && D.tzr[c.post] !== c.tref;
+      const files = a => new Set(a.map(c => c.num != null ? 'n' + c.num : c.post)).size;
+      const nRc = files(items.filter(isRc)), gen = D.Q.generated || '';
+      if (mode === 'dead' ? !confirm(`УСІ закриті дописи з видаленими файлами: ${list.length}.\n\nЦе НЕ лише змінені: більшість посилань будуть старі, вже видалені. Для змінених — кнопка «Почати збір».\n\nВідкривати всі ${list.length}?`)
+          : list.length > 15 && !confirm(`Буде відкрито файлів: ${list.length}\n• посилання змінилось: ${nRc}\n• ще ніколи не відкривали: ${Math.max(0, list.length - nRc)}\n\nЧерга: ${gen}\n\nПочати?`)) {
+        say('Скасовано.'); panelButtons(); return;
+      }
       if (settings().mode === 'batch') { startBatch(list); return; }
       if (settings().mode === 'relay') { startRelay(list); return; }
       setRun({list, idx: 0, saved: 0, skipped: 0, changed: 0, mode, started: Date.now()});
@@ -287,9 +295,15 @@
     const t = batchLine(); setBatch(null); clearResults();
     say('Пакет завершено.' + t + '\nОновіть чергу — посилання вже там.'); panelButtons();
   }
-  function stopBatch() {
+  async function stopBatch() {
     for (const h of Object.values(handles)) try { h.close(); } catch (e) {}
-    setBatch(null); clearResults(); say('Пакет зупинено.'); panelButtons();
+    setBatch(null); clearResults(); btns.innerHTML = '';
+    for (let i = 0; i < 10 && pendingKeys().length; i++) { say(`Зупинено. Дописую на GitHub: ${pendingKeys().length}… не закривайте вкладку`);
+      await flushPending(); if (pendingKeys().length) await new Promise(r => setTimeout(r, 1500)); }
+    const n = pendingKeys().length;
+    say(n ? `Зупинено. Ще не записано на GitHub: ${n} (немає зв'язку?). Нічого не втрачено: допишу, коли буде відкрита будь-яка сторінка сайту.`
+          : 'Зупинено. Усе зібране записано на GitHub.');
+    panelButtons();
   }
   // вкладка з пакета: чекає на посилання, зберігає, закривається
   function batchItem() {
@@ -455,9 +469,9 @@
     if (batch()) { showBatch(); return; }
     const r = run();
     if (!r) {
-      button('Почати збір', () => startRun('todo'), true);
+      button('Почати збір (змінені й нові)', () => startRun('todo'), true);
       button('Пробне відкриття', startProbe);
-      button('Усі закриті з видаленими', () => startRun('dead'));
+      button('Відкрити ВСІ закриті…', () => startRun('dead'));
       if (cfg()) button('Змінити ключ', () => { GM_deleteValue('gh'); say('Ключ видалено з юзерскрипта.'); panelButtons(); });
       btns.append(settingsRow());
       return;
