@@ -203,6 +203,7 @@ function draw(){
           c.flags.map(f => el('span', {class: 'badge ' + f}, f === 'REVIVED' ? 'ОЖИЛО' : 'НОВЕ')), c.title),
         el('div', {class: 'mut'}, c.site + ' · ', el('a', {href: c.post, target: '_blank', rel: 'noopener noreferrer'}, 'відкрити допис')),
         c.added || r.filed ? el('div', {class: 'mut'}, [c.added ? `з’явилось ${fmt(c.added)}` : '', r.filed ? `скарга ${fmt(r.filed)}` : ''].filter(Boolean).join(' · ')) : null,
+        histLine(c),
         c.hidden ? hiddenBox(c) : null,
         el('div', {class: 'links'}, r.ls.map(linkLine)),
         c.also.length ? el('div', {class: 'mut'}, 'також тут: ', c.also.flatMap((u, i) => [i ? ', ' : '',
@@ -222,12 +223,28 @@ function draw(){
   mx.textContent = m ? `Найбільший номер файлу: ${m.name}` +
     (m.prev != null ? (m.newer.length ? ` — нові понад ${m.prev}: ${m.newer.join(', ')}` : ` — без змін (максимум ${m.prev} з ${m.changed})`) : '') +
     ` · різних номерів: ${m.count}` : '';
+  const wv = DATA.wave;
+  if (wv) mx.append(el('div', {id: 'wave'}, `Остання хвиля перезаливу, ${fmt(wv.ts)}: файлів ${wv.files} · уперше з wayshare ${wv.from_ws} · давніх ${wv.old}` +
+    (wv.other ? ` · без відомої історії ${wv.other}` : '') +
+    (wv.prev_ts ? ` · збігається з минулою (${fmt(wv.prev_ts)}, файлів ${wv.prev_files}): ${wv.same}` : '')));
   mx.className = 'mx' + (m && m.newer && m.newer.length ? ' up' : '');
   if (!shown) list.append(el('p', {class: 'mut'}, LOADED ? 'Нічого не лишилось — усе оброблено.' : 'Завантаження…'));
 }
 
 /* ---- допис із прихованим посиланням ---- */
 const ST_UA = {ALIVE: 'живий', DELETED: 'видалений', UNKNOWN: 'невідомо'};
+/* «вперше опубліковано 04.12 · перезалито 5 разів · востаннє 24.12» — для файлів, що були на tezfiles */
+const dm = t => { const d = new Date(t); return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0'); };
+function histLine(c){
+  const h = c.hist; if (!h) return null;
+  const ids = new Set(h.tez);       // плюс щойно відкриті посилання, яких ще немає в історії монітора
+  for (const l of effLinks(c)){ const m = /tezfiles\.com\/file\/(\w+)/i.exec(l); if (m) ids.add(m[1]); }
+  const n = ids.size, act = rcActive(c); if (!n && !act) return null;
+  const w = n % 10 === 1 && n % 100 !== 11 ? 'раз' : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? 'рази' : 'разів';
+  return el('div', {class: 'mut hist'}, [h.pub ? `вперше опубліковано ${h.pub.slice(8)}.${h.pub.slice(5, 7)}` : '',
+    n ? `перезалито ${n} ${w}` + (act ? ' + нове, ще не відкрите' : '') : 'нове посилання ще не відкрите',
+    h.last ? `востаннє ${dm(h.last)}` : ''].filter(Boolean).join(' · '));
+}
 function hiddenBox(c){
   const rev = REV[c.post] || [];
   const inp = el('input', {type: 'text', placeholder: 'встав посилання, відкрите на сайті', style: 'min-width:0;flex:1;font-size:13px'});
@@ -373,11 +390,8 @@ function drawExtra(){
     const groups = {revived: [], new: [], sent: []};
     for (const l of arr) groups[fhState(l)].push(l);
     const AC = DATA.fh_access || {};
-    const prem = l => AC[l] === 'premium' || AC[l] === 'private';
-    /* вільні (або з невідомим доступом) і преміум — окремими списками зі своїми кнопками */
-    const block = (key, title, hint, withMark) => [false, true].map(p =>
-      part(key, title + (p ? ' · 🔒 лише преміум' : ''), p ? 'Вільно не завантажити — менш терміново. ' + hint : hint, withMark, groups[key].filter(l => prem(l) === p)));
-    const part = (key, title, hint, withMark, g) => {
+    const block = (key, title, hint, withMark) => {
+      const g = groups[key];
       if (!g.length) return null;
       return el('div', {class: 'box fh-' + key, style: 'margin-bottom:10px'},
         el('div', {style: 'font-weight:600;margin-bottom:2px'}, `${title}: ${g.length}`),
@@ -387,12 +401,12 @@ function drawExtra(){
           key === 'sent' ? el('span', {class: 'mut'}, ` — скарга ${fmt(J[l])}`) :
           key === 'revived' && LD[l] ? el('span', {class: 'mut'}, ` — видаляли ${fmt(LD[l])}`) :
           UNCHECKED.has(l) ? el('span', {class: 'mut'}, ' — додано вручну, ще не перевірено') : null,
-          AC[l] === 'free' ? el('span', {class: 'mut'}, ' · вільне завантаження') : null)));
+          AC[l] ? el('span', {class: 'mut'}, {free: ' · вільне завантаження', premium: ' · 🔒 лише преміум', private: ' · приватний'}[AC[l]] || '') : null)));
     };
     x.append(...[el('h2', {}, `${name}: живих ${arr.length}` + accNote(arr)),
       block('revived', 'Ожили після скарги', 'Файл уже видаляли, а він знову живий — потрібна повторна скарга.', true),
       block('new', 'Нові — скарг ще не було', 'Скопіюйте, подайте скаргу через форму ' + name + ', потім натисніть «Скаргу на ці подано».', true),
-      block('sent', 'Скаргу подано — чекаємо видалення', 'Зникнуть звідси, щойно файли видалять.', false)].flat().filter(Boolean));
+      block('sent', 'Скаргу подано — чекаємо видалення', 'Зникнуть звідси, щойно файли видалять.', false)].filter(Boolean));
   };
   const manualOf = host => [...new Set(Object.values(REV).flat())].filter(l =>
     (host === 'tezfiles' ? /(^|\.)(tezfiles|tesfiles)\.com$/i : /(^|\.)(keep2share\.(cc|com)|k2s\.cc)$/i).test(new URL(l).hostname));
