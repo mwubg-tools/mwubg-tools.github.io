@@ -224,6 +224,8 @@ function splitDb(d){
           complaints: d.complaints || []};
 }
 function joinDb(catalog, tags, complaints){
+  /* копії: інакше правка бази міняла б і SYNC.base…, зміна виглядала б уже відправленою і губилась */
+  tags = tags && JSON.parse(JSON.stringify(tags)); complaints = (complaints || []).slice();
   const cd = (tags && tags.clipData) || {};
   return {version: (tags && tags.version) || 1, nextId: (tags && tags.nextId) || 1, modAt: Date.now(), savedHtmlAt: Date.now(),
     clips: ((catalog && catalog.clips) || []).map(c => Object.assign({tags: {}}, c, cd[c.id] || {})),

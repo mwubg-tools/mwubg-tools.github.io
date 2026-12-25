@@ -65,6 +65,7 @@ box-shadow:0 8px 30px rgba(0,0,0,.45);background:#111;max-width:min(640px,60vw);
 </header>
 <div id="warn" class="warn" style="display:none"></div>
 <div id="bulk"></div>
+<div id="remind"></div>
 <main id="list"></main>
 <section id="extra"></section>
 <div id="zoom"><img alt=""></div>
@@ -143,8 +144,62 @@ const VERDICT = {
   unknown: ['Bhidden', 'НЕВІДОМО, МОЖЕ БУТИ ЖИВЕ', 'Старих дописів із цим файлом для порівняння немає — варто відкрити.']};
 const CARD_LABEL = {changed: 'ПОСИЛАННЯ ЗМІНИЛОСЬ', revived: 'ОЖИЛО ПІСЛЯ СКАРГИ', draft: 'У ЧЕРНЕТЦІ СКАРГИ', hidden: 'ПОСИЛАННЯ ПРИХОВАНЕ'};
 
+/* ---------- нагадування wayshare: одна скарга на всі досі живі посилання ----------
+   Оригінали беремо з попередніх скарг у журналі; складену скаргу кладемо в чернетку бази. */
+const REMIND = {open: false, sel: {}, settings: null, err: ''}, REMIND_H = 3;
+function remindList(J){
+  const live = new Set();
+  for (const c of DATA.cards) if (!c.hidden) for (const l of c.links) if (/wayshare\./i.test(l) && !DEADSET.has(l)) live.add(l);
+  const orig = {};
+  for (const j of [...JR].sort((a, b) => a.ts - b.ts)) for (const p of (j.pairs || [])) if (p.orig && live.has(p.infr)) orig[p.infr] = p;
+  return Object.values(orig).map(p => ({p, last: J[p.infr] || 0})).sort((a, b) => a.last - b.last);
+}
+async function remindSettings(){
+  REMIND.err = '';
+  try { const t = await GH.get('tags.json'); REMIND.settings = (t && JSON.parse(t.text).settings) || null; } catch(e){}
+  if (!REMIND.settings) try { REMIND.settings = JSON.parse(LS('bossy_db_v1') || '{}').settings || null; } catch(e){}
+  if (!REMIND.settings || !REMIND.settings.template){ REMIND.settings = null; REMIND.err = 'Шаблон скарги не прочитано. Перевірте зв’язок і відкрийте список ще раз.'; }
+  drawRemind();
+}
+function remindText(S, pairs){      // той самий шаблон, що й у базі
+  const d = new Date(), p = n => String(n).padStart(2, '0'), date = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  const num = k => [...new Set(pairs.map(x => x[k]))].map((x, i) => `${i + 1}. ${x}`).join('\n');
+  const V = {date, recipient: S.recipient, studio: S.studio, email: S.email, name: S.printedName, infringing: num('infr'), originals: num('orig')};
+  return Object.keys(V).reduce((t, k) => t.split(`{${k}}`).join(V[k]), String(S.template));
+}
+function drawRemind(){
+  const box = document.getElementById('remind'); box.innerHTML = '';
+  const J = journal(), L = remindList(J);
+  if (!L.length){ REMIND.open = false; return; }
+  const row = kids => el('div', {class: 'row', style: 'padding:8px 14px 0;align-items:center'}, kids);
+  box.append(row([el('button', {class: 'btn', onclick: () => { REMIND.open = !REMIND.open; REMIND.sel = {}; drawRemind(); if (REMIND.open) remindSettings(); }},
+    `${REMIND.open ? '▾' : '▸'} Нагадати wayshare: досі живі (${L.length})`)]));
+  if (!REMIND.open) return;
+  const on = x => x.p.infr in REMIND.sel ? REMIND.sel[x.p.infr] : Date.now() - x.last > REMIND_H * 3600e3;
+  const go = el('button', {class: 'btn primary', onclick: () => {
+    const pick = L.filter(on).map(x => ({...x.p, clipId: x.p.clipId || '', title: x.p.title || '', forum: x.p.forum || ''}));
+    let d = null; try { d = JSON.parse(LS('bossy_draft_v1') || 'null'); } catch(e){}
+    const old = d && Array.isArray(d.pairs) ? d.pairs : [];
+    if (d && d.textEdited && !confirm('У базі лежить незбережена скарга з текстом, який ви правили вручну. Пункти збережуться, але текст буде складено заново за шаблоном. Продовжити?')) return;
+    const pairs = [...old, ...pick.filter(p => !old.some(o => o.infr === p.infr))];
+    SS('bossy_draft_v1', JSON.stringify({pairs, text: remindText(REMIND.settings, pairs), textEdited: false, ts: Date.now()}));
+    REMIND.open = false; draw(); window.open('base.html', 'bossy_db');
+  }});
+  const upd = () => { const n = L.filter(on).length; go.disabled = !n || !REMIND.settings;
+    go.textContent = REMIND.settings || REMIND.err ? `Скласти скаргу (${n})` : 'Завантажую шаблон…'; };
+  const D = draftSet();
+  box.append(el('div', {style: 'padding:6px 14px'}, L.map(x => {
+    const cb = el('input', {type: 'checkbox'}); cb.checked = on(x);
+    cb.addEventListener('change', () => { REMIND.sel[x.p.infr] = cb.checked; upd(); });
+    return el('label', {style: 'display:block;margin:6px 0'}, cb, ' ',
+      el('b', {}, x.p.infr.split('/').pop().replace(/\.html$/, '')), ` — ${x.p.title || x.p.orig}`,
+      el('span', {class: 'mut'}, ` · скарга ${fmt(x.last)} (${ago(x.last)})` + (D.has(x.p.infr) ? ' · уже в чернетці бази' : '')));
+  })), row([go, REMIND.err ? el('span', {class: 'mut'}, REMIND.err) : null]));
+  upd();
+}
+
 function draw(){
-  drawRcBulk();
+  drawRcBulk(); drawRemind();
   const J = journal(), D = draftSet();
   const list = document.getElementById('list'); list.innerHTML = '';
   const bk = document.getElementById('bulk'); bk.innerHTML = ''; const bb = bulkBox(); if (bb) bk.append(bb);
