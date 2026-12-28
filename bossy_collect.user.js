@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bossy: збір прихованих посилань
 // @namespace    mwubg-tools
-// @version      1.8
+// @version      1.9
 // @description  Конвеєр: відкриває приховані дописи з черги по одному; після того як ви самі натиснете «Show Player and Link» і пройдете перевірку, записує посилання в сховище і переходить до наступного.
 // @match        https://femdomhd.org/*
 // @match        https://femdom.zone/*
@@ -120,6 +120,18 @@
     }
   }
 
+  // сторінка змінюється посеред запису: зняти замок, щоб наступна дописала одразу, а не за 30 с
+  window.addEventListener('pagehide', () => { if (flushing) GM_deleteValue('flushlock'); });
+  // дочекатися запису всього зібраного; повертає, скільки лишилось незаписаним
+  async function drain(label) {
+    for (let i = 0; i < 10 && pendingKeys().length; i++) {
+      say(`${label} Дописую на GitHub: ${pendingKeys().length}… не закривайте вкладку`);
+      await flushPending(); if (pendingKeys().length) await new Promise(r => setTimeout(r, 1500));
+    }
+    return pendingKeys().length;
+  }
+  const UNSENT = n => `Ще не записано на GitHub: ${n} (немає зв'язку?). Нічого не втрачено: допишу, коли буде відкрита будь-яка сторінка сайту.`;
+
   // ідентифікатори прихованих посилань на сторінці (читаємо одразу, до натискання кнопки)
   const PAGE_REF = (() => { const r = []; document.querySelectorAll('[data-tzl-ref]').forEach(e => {
     const v = (e.getAttribute('data-tzl-ref') || '').trim(); if (v && !r.includes(v)) r.push(v); }); return r.join('|'); })();
@@ -205,6 +217,7 @@
   async function startRun(mode) {
     mode = mode === 'dead' ? 'dead' : 'todo';
     if (!ensureCfg()) return;
+    await drain('Дописую попереднє.');      // інакше щойно відкриті знову потрапили б у список
     say('Завантажую чергу…');
     try {
       const D = await loadAll();
@@ -438,9 +451,11 @@
     r.idx += advanceBy || 1;
     setRun(r); go();
   }
-  function finish() {
+  async function finish() {
     const r = run();
-    setRun(null);
+    setRun(null); btns.innerHTML = '';
+    const left = await drain('Список пройдено.');
+    if (left) { say(UNSENT(left)); panelButtons(); return; }
     say(`Готово. Збережено: ${r ? r.saved : 0}, з них нових (замінених) посилань: ${r ? r.changed || 0 : 0}, ` +
         `пропущено: ${r ? r.skipped : 0}. Оновіть чергу — посилання вже там.`);
     panelButtons();
@@ -478,7 +493,8 @@
     }
     if (onCurrent()) button('Пропустити', () => { const x = run(); x.skipped++; setRun(x); next(); });
     else button('Продовжити', go, true);
-    button('Зупинити', () => { setRun(null); say('Зупинено.'); panelButtons(); });
+    button('Зупинити', async () => { setRun(null); btns.innerHTML = ''; const n = await drain('Зупинено.');
+      say(n ? 'Зупинено. ' + UNSENT(n) : 'Зупинено. Усе зібране записано на GitHub.'); panelButtons(); });
   }
   const onCurrent = () => {
     const r = run(); if (!r || r.idx >= r.list.length) return false;
@@ -552,7 +568,11 @@
         // посилання записуємо в усі дописи з тим самим номером файлу (інші сайти, дублі)
         const posts = new Set(item.all || [item.post]);
         if (item.num != null && nums.size && !nums.has(item.num)) { posts.clear(); posts.add(item.post); }
-        await saveLinks([...posts], links, item.post, item.refs);
+        if (run().mode === 'probe') await saveLinks([...posts], links, item.post, item.refs);
+        else {      // миттєво — на диск; на GitHub запишеться у фоні, поки відкривається наступний допис
+          const refs = Object.assign({}, item.refs || {}); if (PAGE_REF) refs[item.post] = PAGE_REF;
+          addPending([...posts], links, refs);
+        }
         const isNew = links.some(l => !(item.known || []).includes(l));
         const refChanged = !!(PAGE_REF && item.kref && PAGE_REF !== item.kref);
         if (run().mode === 'probe') {
@@ -574,7 +594,7 @@
         while (x.idx + skip < x.list.length && x.list[x.idx + skip].num != null && nums.has(x.list[x.idx + skip].num)) skip++;
         setRun(x);
         say('Збережено ✓ Відкриваю наступний…');
-        setTimeout(() => next(skip), 400);
+        setTimeout(() => next(skip), 150);
       } catch (e) {
         done = false;
         say('Не вдалося зберегти: ' + e.message + '\nСпробую ще раз через 5 с.');
