@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bossy: збір прихованих посилань
 // @namespace    mwubg-tools
-// @version      1.9
+// @version      1.10
 // @description  Конвеєр: відкриває приховані дописи з черги по одному; після того як ви самі натиснете «Show Player and Link» і пройдете перевірку, записує посилання в сховище і переходить до наступного.
 // @match        https://femdomhd.org/*
 // @match        https://femdom.zone/*
@@ -514,7 +514,13 @@
       }
     });
     scope.querySelectorAll('iframe[src]').forEach(f => { const m = HOST_RE.exec(f.src); if (m && !bogus(m[0]) && !/\/video\//.test(m[0])) out.add(m[0]); });
-    return [...out];
+    // «…/file/ID?site=…&utm_…» — той самий файл, що й «…/file/ID/назва.mp4»: хвіст відкидаємо, з пари лишаємо з назвою
+    const best = new Map();
+    for (const l of out) {
+      const u = l.split(/[?#]/)[0], m = /^https?:\/\/(?:www\.)?([^\/]+)\/file\/(\w+)/i.exec(u), k = m ? m[1].toLowerCase() + '/' + m[2] : u;
+      if (!best.has(k) || (fileNum(best.get(k)) == null && fileNum(u) != null)) best.set(k, u);
+    }
+    return [...best.values()];
   }
   /* ---------- незнайомий файлообмінник ----------
      Після натискання кнопки в місці прихованого посилання з'явилась адреса сайту, якого немає в HOST_RE.

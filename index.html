@@ -42,7 +42,7 @@ color:#fff;margin-right:4px;vertical-align:2px}.REVIVED{background:var(--rev)}.N
 #extra .box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 #extra .box a{font-size:12px;word-break:break-all}
 #extra .fh-revived{border-color:var(--rev);border-width:2px}
-#extra .rp{font-size:13px;margin:4px 0}
+#extra .rp{font-size:13px;margin:4px 0;overflow-wrap:anywhere}
 a{color:var(--acc)}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:auto;padding-top:6px}
 button,.btn{font:inherit;font-size:14px;padding:6px 12px;border-radius:6px;border:1px solid var(--line);
@@ -485,7 +485,7 @@ function drawExtra(){
   const rp = (DATA.replacements || []).slice(-30).reverse();
   if (rp.length){
     x.append(el('h2', {}, 'Останні заміщення (нове посилання замість видаленого)'),
-      el('div', {class: 'box'}, rp.map(r => el('div', {class: 'rp'}, `${r.date} · ${r.old_host} ${r.old.split('/').pop().replace(/\.html$/, '')} → ${r.new_host} `,
+      el('div', {class: 'box'}, rp.map(r => el('div', {class: 'rp'}, `${r.date} · ${r.old_host} ${r.old.split('?')[0].split('/').pop().replace(/\.html$/, '')} → ${r.new_host} `,
         el('a', {href: r.new, target: '_blank', rel: 'noopener noreferrer', style: 'display:inline'}, r.new), ` · за ${r.how === 'допис' ? 'дописом' : 'номером файлу'}`,
         DEAD.has(r.new) ? el('span', {class: 'mut'}, ' · вже видалено') : null))));
   }
