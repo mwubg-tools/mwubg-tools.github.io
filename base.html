@@ -122,8 +122,16 @@ function stem(w){
   if (w.length > 4 && w.endsWith('e')) w = w.slice(0, -1);
   return w;
 }
+/* злитні позначки → окремі слова: «Part2Mix2», «Part1GoPro», «Mix1Part2», «GoProPart3», «DJIMix2» */
+const MARK = 'gopro|dji|samsung|oneplus|closeup|general|bonus';
+const UNGLUE = [/(part\s*\d+|mix\d+)(?=\p{L})/giu, /([\p{L}\d])(?=part\s*\d)/giu,
+  new RegExp(`(${MARK})(?=mix|view)`, 'gi'), new RegExp(`(mix)(?=${MARK})`, 'gi')];
+/* відомі одруківки в назвах: [помилка, як правильно] */
+const TYPOS = [[/\bgy(?=\s?owner)/gi, 'Gym']];
+const fixTypos = text => TYPOS.reduce((t, [re, to]) => t.replace(re, to), String(text || ''));
+function unglue(text){ return UNGLUE.reduce((t, re) => t.replace(re, '$1 '), fixTypos(text)); }
 function tokenize(text){
-  const s = String(text || '').replace(/[’‘`]/g, "'").replace(/part\s*(\d+)/gi, 'part$1')
+  const s = unglue(text).replace(/[’‘`]/g, "'").replace(/part\s*(\d+)/gi, 'part$1')
     .replace(/([a-z])([A-Z])/g, '$1 $2').replace(/'s\b/gi, '');
   const raw = s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
   const out = [];
@@ -136,7 +144,7 @@ function tokenize(text){
 }
 /* слова без розбивки camelCase (GoPro → gopro), щоб збігатися з псевдонімами */
 function wholeWords(text){
-  const raw = String(text || '').replace(/[’‘`]/g, "'").replace(/'s\b/gi, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  const raw = unglue(text).replace(/[’‘`]/g, "'").replace(/'s\b/gi, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
   return raw.map(stem);
 }
 function aliasHit(alias, set){
@@ -242,7 +250,7 @@ function loadLocal(){
     const d = JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null');
     const b = JSON.parse(localStorage.getItem(SYNCBASE_KEY) || 'null');
     if (b){ SYNC.baseTags = b.tags; SYNC.baseJ = b.j; }
-    if (d && d.categories){ db = d; return true; }
+    if (d && d.categories && (d.clips || []).length){ db = d; return true; }   /* копія без кліпів — зіпсована, її не беремо */
   } catch(e){}
   return false;
 }
@@ -258,6 +266,26 @@ function mergeTags(base, local, remote){
     if (sj(lc[id]) !== sj(bc[id])){ if (lc[id] === undefined) delete out.clipData[id]; else out.clipData[id] = lc[id]; }
   }
   return out;
+}
+/* ---------- захист від масового стирання ---------- */
+const hasTags = x => Object.values((x && x.tags) || {}).some(a => a.length);
+const MASS_LIMIT = 30;
+function lostTags(before, after){   /* скільки кліпів утратили б УСІ свої теги */
+  const b = (before && before.clipData) || {}, a = (after && after.clipData) || {};
+  return Object.keys(b).filter(id => hasTags(b[id]) && !hasTags(a[id])).length;
+}
+function nextTags(local, text){
+  const remote = text ? JSON.parse(text) : null;
+  if (remote && SYNC.emptyRepo) throw new Error('сховище не порожнє — перезавантажте сторінку');
+  const next = mergeTags(SYNC.baseTags, local, remote), lost = lostTags(remote, next);
+  if (lost > MASS_LIMIT && !SYNC.allowMass) throw new Error(`запис зупинено: зникли б теги ${lost} кліпів. Перезавантажте сторінку`);
+  return sj(next);
+}
+function nextCatalog(catalog, text){
+  const n = text ? (JSON.parse(text).clips || []).length : 0;
+  if (n && SYNC.emptyRepo) throw new Error('сховище не порожнє — перезавантажте сторінку');
+  if (n - catalog.clips.length > MASS_LIMIT && !SYNC.allowMass) throw new Error(`запис зупинено: з каталогу зникло б ${n - catalog.clips.length} кліпів. Перезавантажте сторінку`);
+  return sj(catalog);
 }
 /* застосувати віддалені зміни (теги/журнал з інших пристроїв) до бази в пам'яті */
 function applyMerged(tags, complaints){
@@ -281,19 +309,18 @@ function scheduleSync(delay){
 }
 const typing = () => /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
 async function syncNow(){
-  if (!GH.ready()) return;
+  if (!GH.ready() || !db) return;
   if (SYNC.busy){ SYNC.again = true; return; }
   SYNC.busy = true; setSync('saving');
   try {
     const parts = splitDb(db);
     if (SYNC.catDirty){
-      const text = sj(parts.catalog);
-      await GH.update('catalog.json', () => text, 'catalog');
+      await GH.update('catalog.json', t => nextCatalog(parts.catalog, t), 'catalog');
       SYNC.catDirty = false;
     }
     let tags = parts.tags, complaints = parts.complaints;
     if (sj(tags) !== sj(SYNC.baseTags)){
-      const res = await GH.update('tags.json', t => sj(mergeTags(SYNC.baseTags, parts.tags, t ? JSON.parse(t) : null)), 'tags');
+      const res = await GH.update('tags.json', t => nextTags(parts.tags, t), 'tags');
       tags = JSON.parse(res.text); SYNC.baseTags = tags;
     }
     if (sj(complaints) !== sj(SYNC.baseJ)){
@@ -302,7 +329,7 @@ async function syncNow(){
     }
     saveSyncBase();
     try { localStorage.removeItem(UNSYNCED_KEY); } catch(e){}
-    SYNC.emptyRepo = false;
+    SYNC.emptyRepo = false; SYNC.allowMass = false;
     if (applyMerged(tags, complaints) && !typing()) render();
     setSync('ok');
   } catch(e){
@@ -328,7 +355,14 @@ async function loadDb(){
   const hadLocal = loadLocal();
   if (!GH.ready()){ if (!hadLocal) defaultDb(); fixDb(); return; }
   try {
-    const [cat, tg, jr] = await Promise.all([GH.get('catalog.json'), GH.get('tags.json'), GH.get('journal.json')]);
+    let [cat, tg, jr] = await Promise.all([GH.get('catalog.json'), GH.get('tags.json'), GH.get('journal.json')]);
+    if (!cat !== !tg){   /* прийшло лише одне з двох: пробуємо ще раз, а без каталогу чи тегів не працюємо */
+      await new Promise(r => setTimeout(r, 1500));
+      if (!cat) cat = await GH.get('catalog.json');
+      if (!tg) tg = await GH.get('tags.json');
+      if (!cat || !tg) throw new Error('не завантажився ' + (cat ? 'tags.json' : 'catalog.json'));
+    }
+    if (tg && !(JSON.parse(cat.text).clips || []).length && Object.keys(JSON.parse(tg.text).clipData || {}).length) throw new Error('каталог у сховищі порожній');
     if (!cat && !tg){
       SYNC.emptyRepo = true;
       if (!hadLocal) defaultDb();
@@ -337,16 +371,21 @@ async function loadDb(){
       const tags = tg ? JSON.parse(tg.text) : null, complaints = jr ? JSON.parse(jr.text).complaints : [];
       if (hadLocal && localStorage.getItem(UNSYNCED_KEY)){
         /* на цьому пристрої є невідправлені зміни: каталог беремо свіжий, а теги/журнал об'єднає синхронізація */
-        db = joinDb(cat ? JSON.parse(cat.text) : {clips: db.clips}, splitDb(db).tags, db.complaints);
+        const local = splitDb(db).tags;
+        if (lostTags(tags, mergeTags(SYNC.baseTags, local, tags)) > MASS_LIMIT){
+          /* місцева копія зіпсована: теги беремо зі сховища, невідправлені скарги зберігаємо */
+          db = joinDb(JSON.parse(cat.text), tags, mergeJournal(SYNC.baseJ, db.complaints || [], complaints));
+          SYNC.baseTags = tags; SYNC.baseJ = complaints; saveSyncBase();
+        } else db = joinDb(JSON.parse(cat.text), local, db.complaints);
         scheduleSync(500);
       } else {
-        db = joinDb(cat ? JSON.parse(cat.text) : null, tags, complaints);
+        db = joinDb(JSON.parse(cat.text), tags, complaints);
         SYNC.baseTags = tags; SYNC.baseJ = complaints; saveSyncBase();
       }
       saveLocal(); SYNC.lastOk = Date.now(); SYNC.state = 'ok';
     }
   } catch(e){
-    if (!hadLocal) defaultDb();
+    if (!hadLocal){ db = null; SYNC.state = 'error'; SYNC.err = e.message; return; }   /* порожню базу замість справжньої не підставляємо */
     SYNC.state = 'error'; SYNC.err = e.message + ' — працюю з копією в цьому браузері';
     clearTimeout(SYNC.timer); SYNC.timer = setTimeout(syncNow, 30000);
   }
@@ -392,8 +431,8 @@ function roles(){
   }
   roles.ver = catVer; roles.val = R; return R;
 }
-const TITLE_SPLIT = /\s+[-–—]\s*|\s*[-–—]\s+/;   /* дефіс із пробілом хоча б з одного боку: «A - B», «A- B», «A -B»; «Under-desk» не чіпаємо */
-const VARIANT_ONLY = /^(mix\d*|general|gopro|dji|samsung|oneplus|part\d+)$/;
+const TITLE_SPLIT = /\s+[-–—]\s*|\s*[-–—]\s+|[-–—](?=(?:part\s*\d|mix(?:\d|part|\b)|general|gopro|dji|samsung|oneplus|closeup|bonus))/i;   /* дефіс із пробілом хоча б з одного боку: «A - B», «A- B», «A -B»; «Under-desk» не чіпаємо; перед Part, Mix, назвою камери пробіл не потрібен */
+const VARIANT_ONLY = /^(?:mix\d*|general|gopro|dji|samsung|oneplus|part\d+)+$/;
 const HONOR = /^(?:mistress|miss|lady|goddess|queen|princess|madame|madam|domina)\s+/i;
 /* усе, що йде в кінці назви в дужках — (720p) тощо — ігнорується при пошуку варіантів кліпу */
 function stripTail(t){ return String(t || '').replace(/(?:\s*\([^)]*\))+\s*$/, '').trim(); }
@@ -439,11 +478,13 @@ function ensureModels(){
   cache.clear();
   return created;
 }
+const TAIL_MARKS = /(?:[\s_]+(?:part\s*\d+|mix\d*|general|gopro|dji|samsung|oneplus|closeup|bonus))+\s*$/i;
 function sibKey(title){
-  const parts = stripTail(title).split(TITLE_SPLIT);
+  const parts = fixTypos(stripTail(title)).split(TITLE_SPLIT);
   if (parts.length < 2) return null;
   const n = x => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-  const a = n(parts[0]), b = n(parts[1]);
+  /* «GymOwner Part3 - Mix1» → серія «GymOwner» */
+  const a = n(parts[0]), b = n(unglue(parts[1]).replace(TAIL_MARKS, ''));
   if (!a || !b || VARIANT_ONLY.test(b)) return null;
   return a + '|' + b;
 }
@@ -554,7 +595,7 @@ function clipInfo(c){
     if (stand) s.add(R.standVal); else if (sit) s.add(R.sitVal);   /* стоїть виключає сидить */
     if (fight && R.fightVal) s.add(R.fightVal);
   }
-  const info = {ver: catVer, titleSet, all, sug, why: actWhy, part: tTitle.find(t => /^part\d+$/.test(t)) || null,
+  const info = {ver: catVer, titleSet, all, sug, why: actWhy, part: tTitle.find(t => /^part\d+$/.test(t)) || null, mix: tTitle.find(t => /^mix\d+$/.test(t)) || null,
     content: new Set(tTitle.filter(t => !isStruct(t)))};
   cache.set(c.id, info); return info;
 }
@@ -572,7 +613,8 @@ function parseQuery(text){
   return {
     set,
     content: [...new Set(toks.filter(t => !noise.has(t) && !isStruct(t)))],
-    part: toks.find(t => /^part\d+$/.test(t)) || null
+    part: toks.find(t => /^part\d+$/.test(t)) || null,
+    mix: toks.find(t => /^mix\d+$/.test(t)) || null
   };
 }
 function autoChips(text){
@@ -603,6 +645,7 @@ function search(){
     if (q.part){
       if (info.part === q.part) s += 4; else if (info.part) s -= 4; else s -= 1;
     }
+    if (q.mix && info.mix) s += info.mix === q.mix ? 2 : -2;   /* Mix1 і Mix2 — різні кліпи */
     let miss = false, full = hasChips; const lack = [];
     for (const catId in ui.chips){
       for (const vid of ui.chips[catId]){
@@ -924,7 +967,7 @@ function renderSettings(body){
           if (!i.files[0]) return; try {
             const d = JSON.parse(await readFile(i.files[0]));
             if (!d.categories || !d.clips) throw new Error('не схоже на базу');
-            if (confirm(`Замінити поточну базу даними з файлу (кліпів: ${d.clips.length})?\nВона буде записана в сховище й стане однаковою на всіх пристроях.`)){ db = d; fixDb(); SYNC.catDirty = true; catVer++; cache.clear(); commit(); render(); toast('Базу імпортовано, відправляю в сховище…'); }
+            if (confirm(`Замінити поточну базу даними з файлу (кліпів: ${d.clips.length})?\nВона буде записана в сховище й стане однаковою на всіх пристроях.`)){ db = d; fixDb(); SYNC.catDirty = true; SYNC.allowMass = true; catVer++; cache.clear(); commit(); render(); toast('Базу імпортовано, відправляю в сховище…'); }
           } catch(e){ toast('Помилка імпорту: ' + e.message); } }); return i; })())));
   body.append(h('h2', null, 'Скарга'),
     h('div', {class: 'card'},
@@ -1023,6 +1066,12 @@ async function start(){
 if (!GH.ready() && !localStorage.getItem(LOCAL_KEY)){ ghSetupScreen($('#app'), () => location.reload()); return; }
 $('#app').innerHTML = '<div style="padding:40px;text-align:center;color:#888">Завантаження бази зі сховища…</div>';
 await loadDb();
+if (!db){
+  $('#app').replaceChildren(h('div', {style: 'padding:40px;text-align:center'},
+    h('p', null, 'База не завантажилась: ' + SYNC.err + '. У сховищі нічого не змінено.'),
+    h('button', {class: 'btn', onclick: () => location.reload()}, 'Спробувати ще раз')));
+  return;
+}
 (function migrate(){ if (ensureModels() > 0){ applyReliable(); commit(); } })();
 
 /* ---------- збільшення мініатюр ---------- */
